@@ -1,0 +1,64 @@
+# Warchiver
+
+Warchiver je menadžer arhiva za Linux napisan u Rustu. Ima grafički interfejs u Slintu i komande za terminal, skripte i menadžere datoteka.
+
+**0.1.0 · rana razvojna verzija** · [Plan razvoja](TODO.md) · [Arhitektura](docs/ARCHITECTURE.md)
+
+## Raspakivanje više arhiva
+
+Ako izabereš `slike.zip`, `backup.7z.001` i `backup.7z.002`, Warchiver prepoznaje dva posla. Delove iste arhive čita zajedno bez pravljenja spojene kopije na disku. Ako jedan posao ne uspe, obrada ostalih se nastavlja.
+
+```sh
+warchiver extract-to izlaz slike.zip backup.7z.001 backup.7z.002 --headless
+```
+
+Podrazumevano svaka arhiva u grupi dobija svoj direktorijum. Za zajedničko odredište dodaj `--single-folder`. Ako datoteka već postoji, nova dobija drugo ime. Opcija `--overwrite` prihvata `rename`, `skip`, `overwrite` i `error`.
+
+## Podržani formati
+
+| Format | Pregled, provera i raspakivanje | Kreiranje |
+| --- | --- | --- |
+| ZIP (Stored, Deflate) | Da | Da |
+| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | Da | Da |
+| 7z | Da | Ne |
+| GZ, BZ2, XZ, ZST bez TAR-a | Jedna datoteka | Ne |
+| RAR i višediskovni ZIP (.z01) | Samo prepoznavanje | Ne |
+
+Obične podele toka poput `.001` i `.part01` razlikuju se od višediskovnog ZIP-a. Kreiranje šifrovanih arhiva još nije podržano.
+
+## Izgradnja i pokretanje
+
+Potrebni su noviji stabilni Rust sa Cargo alatom, C alatni lanac, pkg-config i razvojne datoteke za liblzma (XZ). Za grafički prikaz potrebna je desktop sesija.
+
+```sh
+git clone https://github.com/Kosava/Warchiver.git
+cd Warchiver
+cargo test --locked
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
+warchiver --help
+warchiver
+```
+
+Za integraciju sa desktopom pogledaj [warchiver.desktop](packaging/warchiver.desktop). Izvršna datoteka mora biti dostupna u PATH-u desktop sesije.
+
+## Primer za terminal
+
+```sh
+mkdir -p primer
+echo 'Pozdrav' > primer/tekst.txt
+warchiver compress-to primer.zip primer --headless
+warchiver list primer.zip
+warchiver test primer.zip
+warchiver extract-to izlaz primer.zip --headless
+```
+
+Za grafički pregled pokreni `warchiver open primer.zip`. Kod pakovanja i raspakivanja izostavi `--headless` za grafički prikaz posla.
+
+## Bezbednost
+
+Jezgro proverava putanje, ograničava količinu raspakovanih podataka i podrazumevano preskače simboličke veze. Za nepoznate arhive koristi nov privatni direktorijum. Ako drugi proces istovremeno menja odredište, između provere putanje i upisa postoji mogućnost trke. Komanda `test` proverava čitljivost arhive i ne otkriva zlonameran sadržaj.
+
+## Licenca
+
+Cargo manifest navodi MIT ili Apache-2.0 po izboru korisnika.

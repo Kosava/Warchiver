@@ -1,0 +1,26 @@
+# Plan razvoja Warchivera
+
+Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Verzije ispod su predlog prioriteta.
+
+## 0.1.x — pouzdanost i prva distribucija
+
+- [ ] Vezati upis za otvoreni direktorijum preko cap-std ili openat2 i proveriti ponašanje kada se odredište promeni tokom rada.
+- [ ] Pokriti CLI integracionim testovima za ZIP, nedostajući deo, mešovitu grupu i izlazne kodove.
+- [ ] Uvesti Linux CI koji gradi program i pokreće cargo test --locked.
+- [ ] Proveriti pokretanje iz menija bez argumenta i otvaranje datoteke preko .desktop unosa. Trenutni Exec zahteva putanju.
+- [ ] Dodati tekstove obe licence iz Cargo manifesta i uputstvo za instalaciju paketa.
+- [ ] Ručno proveriti otvaranje, izbor stavki, prekid i greške na X11 i Waylandu.
+
+## 0.2 — svakodnevni rad
+
+- [ ] Dodati sistemski dijalog za izbor datoteka i prevlačenje više arhiva u prozor.
+- [ ] Dodati opciono čitanje RAR-a uz izolovano raspakivanje i proveru unosa pre prenosa u odredište.
+- [ ] Omogućiti kreiranje 7z i proveriti razmenu arhiva sa 7-Zip-om.
+- [ ] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
+- [ ] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
+
+## Kasnije
+
+- [ ] Podržati višediskovni ZIP i prijaviti koji disk nedostaje.
+- [ ] Omogućiti dodavanje i brisanje stavki uz očuvanje originala ako se operacija prekine.
+- [ ] Izmeriti vreme, vršnu potrošnju RAM-a i veličinu izlaza za mnogo malih datoteka i jednu veliku. Uz rezultate objaviti hardver, verzije, algoritme i nivoe kompresije.

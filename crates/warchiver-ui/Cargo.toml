@@ -1,0 +1,19 @@
+[package]
+name = "warchiver-ui"
+description = "Slint front-end + CLI for Warchiver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "warchiver"
+path = "src/main.rs"
+
+[dependencies]
+warchiver-core = { path = "../warchiver-core" }
+clap = { version = "4", features = ["derive", "env"] }
+slint = { version = "1.12", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
+
+[build-dependencies]
+slint-build = "1.12"

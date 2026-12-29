@@ -1,0 +1,23 @@
+[package]
+name = "warchiver-core"
+description = "Safe, UI-agnostic archive engine for Warchiver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bzip2 = "0.6"
+flate2 = "1.1"
+sevenz-rust2 = "0.25"
+tar = "0.4"
+tempfile = "3"
+thiserror = "2"
+xz2 = "0.1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+zstd = "0.14"
+
+[features]
+default = []
+# RAR extraction is intentionally NOT bundled: the unrar source licence forbids
+# using it to re-create the RAR compression algorithm, and it is not OSI-open.
+# See docs/ARCHITECTURE.md ("RAR") for the planned optional backend.

@@ -1,0 +1,361 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use warchiver_core::batch::{self, BatchMode};
+use warchiver_core::create::{create, CreateOptions};
+use warchiver_core::extract::{extract, verify};
+use warchiver_core::*;
+
+// ---- helpers: hand-craft hostile archives -------------------------------------------
+fn raw_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let f = fs::File::create(path).unwrap();
+    let mut zw = zip::ZipWriter::new(f);
+    for (n, d) in entries {
+        zw.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(d).unwrap();
+    }
+    zw.finish().unwrap();
+}
+
+fn tar_with(path: &Path, items: &[(&str, tar::EntryType, &str, &[u8])]) {
+    let f = fs::File::create(path).unwrap();
+    let mut b = tar::Builder::new(f);
+    for (name, ty, link, data) in items {
+        let mut h = tar::Header::new_gnu();
+        {
+            // write the name raw: `set_path` would (rightly) refuse `..`
+            let g = h.as_gnu_mut().unwrap();
+            g.name[..name.len()].copy_from_slice(name.as_bytes());
+            if !link.is_empty() {
+                g.linkname[..link.len()].copy_from_slice(link.as_bytes());
+            }
+        }
+        h.set_entry_type(*ty);
+        h.set_size(data.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append(&h, *data).unwrap();
+    }
+    b.finish().unwrap();
+}
+
+fn run(a: &Path, dest: &Path, o: &ExtractOptions) -> Result<ExtractSummary> {
+    extract(a, dest, &Selection::All, o, &NullSink, &CancelToken::new())
+}
+fn plain() -> ExtractOptions {
+    ExtractOptions { subfolder: SubfolderMode::Never, ..Default::default() }
+}
+fn all_files(root: &Path) -> Vec<String> {
+    fn walk(d: &Path, base: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            out.push(p.strip_prefix(base).unwrap().to_string_lossy().into_owned());
+            if p.is_dir() && !fs::symlink_metadata(&p).unwrap().file_type().is_symlink() {
+                walk(&p, base, out);
+            }
+        }
+    }
+    let mut v = vec![];
+    walk(root, root, &mut v);
+    v.sort();
+    v
+}
+
+// ---- zip slip -----------------------------------------------------------------------
+#[test]
+fn zip_slip_is_blocked_and_nothing_escapes() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("evil.zip");
+    raw_zip(&a, &[("ok.txt", b"fine"), ("../escaped.txt", b"pwned")]);
+    let dest = d.path().join("out");
+    let err = run(&a, &dest, &plain()).unwrap_err();
+    assert!(matches!(err, Error::UnsafePath { .. }), "{err}");
+    assert!(!d.path().join("escaped.txt").exists());
+    // rollback removed the half-extracted output as well
+    assert!(!dest.exists() || all_files(&dest).is_empty());
+}
+
+#[test]
+fn skip_mode_extracts_safe_members_and_reports_the_rest() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("evil.zip");
+    raw_zip(&a, &[("/etc/cron.d/x", b"1"), ("C:\\Windows\\x", b"2"), ("..\\y", b"3"), ("good/a.txt", b"ok")]);
+    let o = ExtractOptions { skip_unsafe_entries: true, ..plain() };
+    let s = run(&a, &d.path().join("out"), &o).unwrap();
+    assert_eq!(s.skipped.len(), 3);
+    assert_eq!(all_files(&d.path().join("out")), ["good", "good/a.txt"]);
+}
+
+// ---- symlink / hardlink attacks -------------------------------------------------------
+#[test]
+fn symlinks_skipped_by_default_hardlinks_never_created() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("l.tar");
+    tar_with(&a, &[
+        ("link", tar::EntryType::Symlink, "/etc", b""),
+        ("hard", tar::EntryType::Link, "/etc/passwd", b""),
+        ("f.txt", tar::EntryType::Regular, "", b"hi"),
+    ]);
+    let s = run(&a, &d.path().join("out"), &plain()).unwrap();
+    assert_eq!(all_files(&d.path().join("out")), ["f.txt"]);
+    assert_eq!(s.skipped.len(), 2);
+}
+
+#[test]
+fn escaping_symlink_refused_even_when_links_enabled() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("l.tar");
+    tar_with(&a, &[
+        ("abs", tar::EntryType::Symlink, "/etc", b""),
+        ("up", tar::EntryType::Symlink, "../../..", b""),
+        ("fine", tar::EntryType::Symlink, "target.txt", b""),
+        ("target.txt", tar::EntryType::Regular, "", b"x"),
+    ]);
+    let o = ExtractOptions { symlinks: SymlinkPolicy::WithinRoot, ..plain() };
+    let s = run(&a, &d.path().join("out"), &o).unwrap();
+    assert_eq!(all_files(&d.path().join("out")), ["fine", "target.txt"]);
+    assert_eq!(s.skipped.len(), 2);
+}
+
+#[test]
+fn write_through_a_symlink_is_refused() {
+    // classic two-step attack: safe-looking link to a directory, then a file "through" it
+    let d = tempfile::tempdir().unwrap();
+    let outside = d.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let a = d.path().join("l.tar");
+    tar_with(&a, &[
+        ("sub", tar::EntryType::Directory, "", b""),
+        ("sub/ln", tar::EntryType::Symlink, "..", b""),
+        ("sub/ln/x", tar::EntryType::Regular, "", b"pwned"),
+    ]);
+    let dest = d.path().join("out");
+    let o = ExtractOptions { symlinks: SymlinkPolicy::WithinRoot, ..plain() };
+    let err = run(&a, &dest, &o).unwrap_err();
+    assert!(matches!(err, Error::UnsafePath { .. }), "{err}");
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    assert!(!dest.join("x").exists());
+}
+
+#[test]
+fn preexisting_symlink_in_destination_is_not_followed() {
+    let d = tempfile::tempdir().unwrap();
+    let outside = d.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let dest = d.path().join("out");
+    fs::create_dir(&dest).unwrap();
+    std::os::unix::fs::symlink(&outside, dest.join("trap")).unwrap();
+    let a = d.path().join("a.zip");
+    raw_zip(&a, &[("trap/pwn.txt", b"x")]);
+    assert!(run(&a, &dest, &plain()).is_err());
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+}
+
+// ---- bombs, cancel, corruption -------------------------------------------------------
+#[test]
+fn zip_bomb_hits_limits() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("bomb.zip");
+    let f = fs::File::create(&a).unwrap();
+    let mut zw = zip::ZipWriter::new(f);
+    zw.start_file("zeros", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+    let chunk = vec![0u8; 1 << 20];
+    for _ in 0..32 {
+        zw.write_all(&chunk).unwrap();
+    }
+    zw.finish().unwrap();
+    let dest = d.path().join("out");
+    // 1) absolute size cap
+    let o = ExtractOptions { limits: Limits { max_total_bytes: 4 << 20, ..Limits::default() }, ..plain() };
+    assert!(matches!(run(&a, &dest, &o), Err(Error::LimitExceeded(_))));
+    // 2) ratio cap (32 MiB of zeros deflate to ~32 KiB => ratio ~1000)
+    let o = ExtractOptions { limits: Limits { ratio_min_bytes: 1 << 20, max_ratio: 50, ..Limits::default() }, ..plain() };
+    assert!(matches!(run(&a, &dest, &o), Err(Error::LimitExceeded(_))));
+    // 3) entry-count cap
+    let many = d.path().join("many.zip");
+    raw_zip(&many, &[("a", b""), ("b", b""), ("c", b"")]);
+    let o = ExtractOptions { limits: Limits { max_entries: 2, ..Limits::default() }, ..plain() };
+    assert!(matches!(run(&many, &dest, &o), Err(Error::LimitExceeded(_))));
+    assert!(!dest.exists() || all_files(&dest).is_empty(), "no leftovers after limit abort");
+}
+
+#[test]
+fn cancellation_leaves_nothing_behind() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a.zip");
+    raw_zip(&a, &[("x/1", b"1"), ("x/2", b"2")]);
+    let c = CancelToken::new();
+    c.cancel();
+    let dest = d.path().join("out");
+    let r = extract(&a, &dest, &Selection::All, &plain(), &NullSink, &c);
+    assert!(matches!(r, Err(Error::Cancelled)));
+    assert!(!dest.exists());
+}
+
+#[test]
+fn corrupt_and_garbage_input_errors_never_panic() {
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("out");
+    let junk = d.path().join("junk.zip");
+    fs::write(&junk, b"definitely not an archive at all").unwrap();
+    assert!(matches!(run(&junk, &dest, &plain()), Err(Error::Unsupported(_))));
+    // truncated real archives, every format
+    for (i, fmt) in [ArchiveFormat::Zip, ArchiveFormat::TarGz, ArchiveFormat::TarXz, ArchiveFormat::TarZst, ArchiveFormat::TarBz2].into_iter().enumerate() {
+        let src = d.path().join(format!("in{i}.txt"));
+        fs::write(&src, vec![b'a'; 200_000]).unwrap();
+        let arc = d.path().join(format!("t{i}.{}", fmt.extension()));
+        create(&arc, &[src], &CreateOptions { format: fmt, ..Default::default() }, &NullSink, &CancelToken::new()).unwrap();
+        let bytes = fs::read(&arc).unwrap();
+        fs::write(&arc, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(run(&arc, &d.path().join(format!("o{i}")), &plain()).is_err(), "{fmt:?}");
+    }
+}
+
+// ---- roundtrip every creatable format ------------------------------------------------
+#[test]
+fn roundtrip_all_formats_with_list_verify_and_selection() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("proj");
+    fs::create_dir_all(src.join("sub/deep")).unwrap();
+    fs::write(src.join("a.txt"), b"alpha").unwrap();
+    fs::write(src.join("sub/b.txt"), b"bravo").unwrap();
+    fs::write(src.join("sub/deep/c.bin"), vec![7u8; 100_000]).unwrap();
+    fs::write(src.join(".hidden"), b"h").unwrap();
+    std::os::unix::fs::symlink("a.txt", src.join("lnk")).unwrap();
+    for fmt in [ArchiveFormat::Zip, ArchiveFormat::Tar, ArchiveFormat::TarGz, ArchiveFormat::TarBz2, ArchiveFormat::TarXz, ArchiveFormat::TarZst] {
+        let arc = d.path().join(format!("rt.{}", fmt.extension()));
+        let sum = create(&arc, &[src.clone()], &CreateOptions { format: fmt, include_hidden: false, ..Default::default() }, &NullSink, &CancelToken::new()).unwrap();
+        assert_eq!(sum.files, 3, "{fmt:?}");
+        assert_eq!(list::detect_format(&arc).unwrap(), fmt);
+        let entries = list(&arc, &ListOptions::default(), &CancelToken::new()).unwrap();
+        assert!(entries.iter().any(|e| e.path.trim_end_matches('/') == "proj/sub/b.txt"), "{fmt:?}");
+        assert!(!entries.iter().any(|e| e.path.contains(".hidden")));
+        verify(&arc, None, &Limits::default(), &NullSink, &CancelToken::new()).unwrap();
+
+        let out = d.path().join(format!("out-{}", fmt.extension()));
+        let o = ExtractOptions { symlinks: SymlinkPolicy::WithinRoot, ..plain() };
+        run(&arc, &out, &o).unwrap();
+        assert_eq!(fs::read(out.join("proj/sub/b.txt")).unwrap(), b"bravo");
+        assert_eq!(fs::read(out.join("proj/sub/deep/c.bin")).unwrap().len(), 100_000);
+        assert_eq!(fs::read_link(out.join("proj/lnk")).unwrap(), PathBuf::from("a.txt"));
+        assert!(fs::read_dir(out.join("proj")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".warchiver")), "temp files cleaned");
+
+        // partial extraction of one subtree
+        let part = d.path().join(format!("part-{}", fmt.extension()));
+        extract(&arc, &part, &Selection::paths(["proj/sub"]), &plain(), &NullSink, &CancelToken::new()).unwrap();
+        assert_eq!(all_files(&part), ["proj", "proj/sub", "proj/sub/b.txt", "proj/sub/deep", "proj/sub/deep/c.bin"]);
+    }
+}
+
+#[test]
+fn overwrite_policies() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a.zip");
+    raw_zip(&a, &[("f.txt", b"new")]);
+    let dest = d.path().join("out");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("f.txt"), b"old").unwrap();
+    run(&a, &dest, &ExtractOptions { overwrite: OverwritePolicy::Rename, ..plain() }).unwrap();
+    assert_eq!(fs::read(dest.join("f.txt")).unwrap(), b"old");
+    assert_eq!(fs::read(dest.join("f (1).txt")).unwrap(), b"new");
+    let s = run(&a, &dest, &ExtractOptions { overwrite: OverwritePolicy::Skip, ..plain() }).unwrap();
+    assert_eq!(s.skipped.len(), 1);
+    assert!(run(&a, &dest, &ExtractOptions { overwrite: OverwritePolicy::Error, ..plain() }).is_err());
+    run(&a, &dest, &ExtractOptions { overwrite: OverwritePolicy::Overwrite, ..plain() }).unwrap();
+    assert_eq!(fs::read(dest.join("f.txt")).unwrap(), b"new");
+}
+
+#[test]
+fn smart_subfolder_and_single_file_streams() {
+    let d = tempfile::tempdir().unwrap();
+    let multi = d.path().join("multi.zip");
+    raw_zip(&multi, &[("a.txt", b"1"), ("b.txt", b"2")]);
+    let one = d.path().join("one.zip");
+    raw_zip(&one, &[("top/a.txt", b"1"), ("top/b.txt", b"2")]);
+    let o = ExtractOptions::default(); // IfMultipleRoots
+    run(&multi, &d.path().join("o1"), &o).unwrap();
+    run(&one, &d.path().join("o2"), &o).unwrap();
+    assert_eq!(all_files(&d.path().join("o1")), ["multi", "multi/a.txt", "multi/b.txt"]);
+    assert_eq!(all_files(&d.path().join("o2")), ["top", "top/a.txt", "top/b.txt"]);
+    // bare .gz → file named after the archive
+    let gz = d.path().join("notes.txt.gz");
+    let mut e = flate2::write::GzEncoder::new(fs::File::create(&gz).unwrap(), flate2::Compression::default());
+    e.write_all(b"hello gz").unwrap();
+    e.finish().unwrap();
+    assert_eq!(list::detect_format(&gz).unwrap(), ArchiveFormat::Gz);
+    run(&gz, &d.path().join("o3"), &plain()).unwrap();
+    assert_eq!(fs::read(d.path().join("o3/notes.txt")).unwrap(), b"hello gz");
+}
+
+// ---- multipart + batch ---------------------------------------------------------------
+fn split_file(src: &Path, dir: &Path, name: &str, n: usize, pat: impl Fn(&str, usize) -> String) -> Vec<PathBuf> {
+    let bytes = fs::read(src).unwrap();
+    let sz = bytes.len().div_ceil(n);
+    bytes.chunks(sz).enumerate().map(|(i, c)| {
+        let p = dir.join(pat(name, i + 1));
+        fs::write(&p, c).unwrap();
+        p
+    }).collect()
+}
+
+#[test]
+fn split_tar_gz_extracts_as_one_set_from_any_volume() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("data");
+    fs::create_dir(&src).unwrap();
+    let blob: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    fs::write(src.join("blob.bin"), &blob).unwrap();
+    let whole = d.path().join("whole.tar.gz");
+    create(&whole, &[src], &CreateOptions { format: ArchiveFormat::TarGz, ..Default::default() }, &NullSink, &CancelToken::new()).unwrap();
+    let vol = d.path().join("vol");
+    fs::create_dir(&vol).unwrap();
+    let parts = split_file(&whole, &vol, "big.tar.gz", 3, |n, i| format!("{n}.part{i:02}"));
+    assert_eq!(parts.len(), 3);
+
+    // pass *the middle volume*: whole set is found, validated and extracted
+    run(&parts[1], &d.path().join("ok"), &plain()).unwrap();
+    assert_eq!(fs::read(d.path().join("ok/data/blob.bin")).unwrap(), blob);
+
+    // a missing volume is a clear error, not corrupt output
+    fs::remove_file(&parts[1]).unwrap();
+    match run(&parts[0], &d.path().join("bad"), &plain()) {
+        Err(Error::MissingPart(m)) => assert!(m.contains("part02"), "{m}"),
+        other => panic!("expected MissingPart, got {other:?}"),
+    }
+}
+
+#[test]
+fn sevenz_roundtrip_and_numeric_split() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("s");
+    fs::create_dir_all(src.join("d")).unwrap();
+    fs::write(src.join("d/x.txt"), b"seven").unwrap();
+    fs::write(src.join("y.txt"), vec![9u8; 50_000]).unwrap();
+    let arc = d.path().join("t.7z");
+    sevenz_rust2::compress_to_path(&src, &arc).unwrap();
+    assert_eq!(list::detect_format(&arc).unwrap(), ArchiveFormat::SevenZ);
+    let names: Vec<_> = list(&arc, &ListOptions::default(), &CancelToken::new()).unwrap().into_iter().map(|e| e.path).collect();
+    assert!(names.iter().any(|n| n.ends_with("x.txt")), "{names:?}");
+    run(&arc, &d.path().join("o"), &plain()).unwrap();
+    let found = all_files(&d.path().join("o"));
+    assert!(found.iter().any(|f| f.ends_with("x.txt")), "{found:?}");
+
+    let vol = d.path().join("vol");
+    fs::create_dir(&vol).unwrap();
+    let parts = split_file(&arc, &vol, "t.7z", 2, |n, i| format!("{n}.{i:03}"));
+    let s = run(&parts[1], &d.path().join("o2"), &plain()).unwrap();
+    assert_eq!(s.files, 2);
+}
+
+#[test]
+fn batch_run_continues_after_a_failing_job() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("good.zip"), d.path().join("bad.zip"));
+    raw_zip(&a, &[("f", b"1")]);
+    raw_zip(&b, &[("../x", b"1")]);
+    let dest = d.path().join("out");
+    let jobs = batch::plan(&[b.clone(), a.clone()], &dest, BatchMode::SeparateFolders).unwrap();
+    let res = batch::run(&jobs, &ExtractOptions::default(), &NullSink, &CancelToken::new());
+    assert!(res[0].1.is_err() && res[1].1.is_ok());
+    assert!(dest.join("good/f").exists());
+}
