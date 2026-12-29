@@ -28,8 +28,12 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 - [x] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
 - [x] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
 
+- [x] Dodati i obrisati stavke u običnom ZIP-u uz proveru pre zamene originala.
+- [x] Otvarati unutrašnje arhive, vraćati se na prethodni nivo i pregledati UTF-8 tekst.
+- [x] Kreirati numerisane delove uz zaštitu od prepisivanja.
+
 ## Kasnije
 
 - [ ] Podržati višediskovni ZIP i prijaviti koji disk nedostaje.
-- [ ] Omogućiti dodavanje i brisanje stavki uz očuvanje originala ako se operacija prekine.
+- [ ] Proširiti izmenu arhiva na druge formate i dodati podršku za šifrovane unutrašnje arhive.
 - [ ] Izmeriti vreme, vršnu potrošnju RAM-a i veličinu izlaza za mnogo malih datoteka i jednu veliku. Uz rezultate objaviti hardver, verzije, algoritme i nivoe kompresije.

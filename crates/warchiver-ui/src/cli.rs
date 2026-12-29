@@ -80,6 +80,9 @@ enum Cmd {
         level: Option<u32>,
         #[arg(long)]
         no_hidden: bool,
+        /// Split the compressed stream into .001, .002, ... volumes of this many MiB
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        split_mib: Option<u32>,
         /// Encrypt ZIP or 7z with AES-256 (prompt or WARCHIVER_PASSWORD)
         #[arg(long)]
         encrypt: bool,
@@ -87,7 +90,18 @@ enum Cmd {
         headless: bool,
     },
     /// Print archive contents
-    List { path: PathBuf },
+    List {
+        path: PathBuf,
+        /// List a single archive stored inside this one
+        #[arg(long)]
+        inside: Option<String>,
+    },
+    /// Print a UTF-8 text member up to 256 KiB
+    Preview { path: PathBuf, member: String },
+    /// Append files or folders to an unencrypted ZIP
+    Add { path: PathBuf, #[arg(required = true)] inputs: Vec<PathBuf> },
+    /// Delete ZIP members or directory trees (requires --yes)
+    Remove { path: PathBuf, #[arg(required = true)] members: Vec<String>, #[arg(long)] yes: bool },
     /// Verify an archive without writing anything
     Test { path: PathBuf },
 }
@@ -201,7 +215,7 @@ pub fn run() -> i32 {
                 let opts = extract_opts(&args);
                 if args.headless { run_jobs_headless(jobs, opts) } else { gui::run(Startup::Extract(jobs, Box::new(opts))) }
             }
-            Some(Cmd::CompressTo { archive, paths, format, level, no_hidden, encrypt, headless }) => {
+            Some(Cmd::CompressTo { archive, paths, format, level, no_hidden, split_mib, encrypt, headless }) => {
                 let fmt = match format.as_deref() {
                     Some(f) => format_from_flag(f).ok_or_else(|| Error::InvalidInput(format!("unknown format {f:?}")))?,
                     None => format_from_name(&archive.to_string_lossy()).unwrap_or(ArchiveFormat::TarZst),
@@ -224,19 +238,42 @@ pub fn run() -> i32 {
                         }
                     })
                 } else { None };
-                let opts = CreateOptions { format: fmt, level, password, include_hidden: !no_hidden, ..CreateOptions::default() };
+                let opts = CreateOptions { format: fmt, level, volume_size: split_mib.map(|v| u64::from(v) << 20), password, include_hidden: !no_hidden, ..CreateOptions::default() };
                 if headless {
                     let s = create(&archive, &paths, &opts, &TermSink, &CancelToken::new())?;
                     eprintln!();
-                    println!("created {} ({} files, {})", archive.display(), s.files, human_size(s.bytes));
+                    if let Some(n) = s.volumes {
+                        println!("created {}.001 ({n} volumes)", archive.display());
+                    } else {
+                        println!("created {} ({} files, {})", archive.display(), s.files, human_size(s.bytes));
+                    }
                     0
                 } else {
                     gui::run(Startup::Compress { output: archive, inputs: paths, opts: Box::new(opts) })
                 }
             }
-            Some(Cmd::List { path }) => {
+            Some(Cmd::Add { path, inputs }) => {
+                warchiver_core::create::edit_zip(&path, &inputs, &[], &TermSink, &CancelToken::new())?;
+                println!("Updated {}", path.display());
+                0
+            }
+            Some(Cmd::Remove { path, members, yes }) => {
+                if !yes { return Err(Error::InvalidInput("confirm deletion with --yes".into())); }
+                warchiver_core::create::edit_zip(&path, &[], &members, &TermSink, &CancelToken::new())?;
+                println!("Updated {}", path.display());
+                0
+            }
+            Some(Cmd::Preview { path, member }) => {
+                let pw = std::env::var("WARCHIVER_PASSWORD").ok();
+                let text = warchiver_core::preview::preview(&path, &member, pw.as_deref(), &CancelToken::new())?;
+                print!("{text}");
+                0
+            }
+            Some(Cmd::List { path, inside }) => {
                 let opts = ListOptions { password: std::env::var("WARCHIVER_PASSWORD").ok(), ..Default::default() };
-                for e in list(&path, &opts, &CancelToken::new())? {
+                let nested = inside.map(|name| warchiver_core::preview::open_nested(&path, &name, opts.password.as_deref(), &warchiver_core::NullSink, &CancelToken::new())).transpose()?;
+                let source = nested.as_ref().map_or(&path, |n| &n.path);
+                for e in list(source, &opts, &CancelToken::new())? {
                     println!("{:>12}  {}  {}{}", e.size.map(|s| s.to_string()).unwrap_or_else(|| "?".into()),
                         e.modified.map(warchiver_core::util::format_unix).unwrap_or_else(|| "-".repeat(16)),
                         e.path, if warchiver_core::safety::is_path_safe(&e.path) { "" } else { "   [UNSAFE PATH]" });

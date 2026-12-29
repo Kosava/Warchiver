@@ -219,3 +219,39 @@ msgstr "Sačuvaj"
 
 msgid "Add files"
 msgstr "Dodaj datoteke"
+
+msgid "Back"
+msgstr "Nazad"
+
+msgid "Add to ZIP…"
+msgstr "Dodaj u ZIP…"
+
+msgid "Remove…"
+msgstr "Obriši…"
+
+msgid "Add"
+msgstr "Dodaj"
+
+msgid "Remove from ZIP?"
+msgstr "Obrisati iz ZIP arhive?"
+
+msgid "Remove"
+msgstr "Obriši"
+
+msgid "Selected folders and all their contents will be removed. This cannot be undone."
+msgstr "Brišu se i svi fajlovi u izabranim fasciklama. Brisanje se ne može poništiti."
+
+msgid "Volumes"
+msgstr "Podela na delove"
+
+msgid "Single archive"
+msgstr "Jedna arhiva"
+
+msgid "Text preview"
+msgstr "Pregled teksta"
+
+msgid "Close"
+msgstr "Zatvori"
+
+msgid "View"
+msgstr "Pregled"

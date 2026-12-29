@@ -14,6 +14,7 @@ pub mod io_util;
 pub mod list;
 pub mod multipart;
 pub mod progress;
+pub mod preview;
 #[cfg(feature = "rar")]
 mod rar;
 pub mod safety;

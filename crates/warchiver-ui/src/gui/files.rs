@@ -17,11 +17,11 @@ fn choose(kind: Picker, sr: bool) -> Vec<PathBuf> {
             .pick_file()
             .into_iter()
             .collect(),
-        Picker::Files => dialog
+        Picker::Files | Picker::ZipFiles => dialog
             .set_title(if sr { "Dodaj datoteke" } else { "Add files" })
             .pick_files()
             .unwrap_or_default(),
-        Picker::Folders => dialog
+        Picker::Folders | Picker::ZipFolders => dialog
             .set_title(if sr { "Dodaj fascikle" } else { "Add folders" })
             .pick_folders()
             .unwrap_or_default(),
@@ -71,6 +71,9 @@ pub(super) fn apply(ui: &MainWindow, kind: Picker, paths: &[PathBuf]) -> Result<
             ui.set_show_open(false);
             ui.invoke_open_requested(path.into());
         }
+        Picker::ZipFiles | Picker::ZipFolders => {
+            ui.set_zip_inputs(append(&ui.get_zip_inputs(), paths)?.into());
+        }
         Picker::Files | Picker::Folders => {
             // A drop on the main window starts a new job, never include a previous draft.
             let text = if ui.get_show_create() {
@@ -89,7 +92,7 @@ pub(super) fn apply(ui: &MainWindow, kind: Picker, paths: &[PathBuf]) -> Result<
     Ok(())
 }
 
-fn archive_name(path: &Path) -> bool {
+pub(super) fn archive_name(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
@@ -114,10 +117,18 @@ fn archive_name(path: &Path) -> bool {
 }
 
 fn dropped(ui: &MainWindow, paths: &[PathBuf]) -> Result<(), &'static str> {
-    if ui.get_busy() || ui.get_picking() || ui.get_show_password() || ui.get_show_settings() {
+    if ui.get_show_preview()
+        || ui.get_show_remove()
+        || ui.get_busy()
+        || ui.get_picking()
+        || ui.get_show_password()
+        || ui.get_show_settings()
+    {
         return Ok(());
     }
-    let kind = if ui.get_show_create() {
+    let kind = if ui.get_show_add() {
+        Picker::ZipFiles
+    } else if ui.get_show_create() {
         Picker::Files
     } else if ui.get_show_extract() {
         if paths.len() != 1 || !paths[0].is_dir() {
@@ -215,13 +226,29 @@ mod tests {
             self, software_renderer::MinimalSoftwareWindow, Platform, WindowAdapter,
         };
 
-        struct Headless;
+        type Event = Box<dyn FnOnce() + Send>;
+        #[derive(Clone)]
+        struct Headless(std::sync::mpsc::Sender<Event>);
+        impl platform::EventLoopProxy for Headless {
+            fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+                Ok(())
+            }
+            fn invoke_from_event_loop(&self, event: Event) -> Result<(), slint::EventLoopError> {
+                self.0
+                    .send(event)
+                    .map_err(|_| slint::EventLoopError::EventLoopTerminated)
+            }
+        }
         impl Platform for Headless {
+            fn new_event_loop_proxy(&self) -> Option<Box<dyn platform::EventLoopProxy>> {
+                Some(Box::new(self.clone()))
+            }
             fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
                 Ok(MinimalSoftwareWindow::new(Default::default()))
             }
         }
-        platform::set_platform(Box::new(Headless)).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        platform::set_platform(Box::new(Headless(tx))).unwrap();
         let ui = MainWindow::new().unwrap();
         slint::select_bundled_translation("sr").unwrap();
         ui.set_serbian(true);
@@ -266,5 +293,82 @@ mod tests {
         ui.on_open_requested(move |s| *result.borrow_mut() = s.to_string());
         apply(&ui, Picker::Archive, &["sample.zip".into()]).unwrap();
         assert_eq!(&*opened.borrow(), "sample.zip");
+        ui.hide().unwrap();
+        nested_browser(&rx);
+    }
+
+    fn nested_browser(rx: &std::sync::mpsc::Receiver<Box<dyn FnOnce() + Send>>) {
+        use super::super::{build, Startup};
+        use slint::Model;
+        use warchiver_core::{
+            create::{create, CreateOptions},
+            ArchiveFormat, CancelToken, NullSink,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let zip = dir.path().join("outer.zip");
+        let pkg = dir.path().join("app.pkg.tar.zst");
+        let meta = dir.path().join(".PKGINFO");
+        std::fs::write(&meta, "pkgname = test").unwrap();
+        create(
+            &pkg,
+            &[meta],
+            &CreateOptions::default(),
+            &NullSink,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        create(
+            &zip,
+            &[pkg],
+            &CreateOptions {
+                format: ArchiveFormat::Zip,
+                ..Default::default()
+            },
+            &NullSink,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        let zip = std::env::var_os("WARCHIVER_TEST_NESTED_ZIP")
+            .map(PathBuf::from)
+            .unwrap_or(zip);
+        let ui = build(Startup::Open(zip.clone())).unwrap();
+        let wait = || {
+            while ui.get_busy() {
+                rx.recv_timeout(Duration::from_secs(10)).unwrap()();
+            }
+            assert_eq!(ui.get_error_text(), "");
+        };
+        let activate = |suffix: &str| {
+            let index = ui
+                .get_rows()
+                .iter()
+                .position(|row| row.path.ends_with(suffix))
+                .unwrap() as i32;
+            ui.invoke_row_clicked(index, false, false);
+            ui.invoke_row_activated(index);
+            wait();
+        };
+        wait();
+        assert!(ui.get_editable_zip());
+        activate(".pkg.tar.zst");
+        assert!(ui.get_nested());
+        assert!(!ui.get_editable_zip());
+        ui.invoke_extract_requested();
+        assert_eq!(
+            Path::new(ui.get_extract_dest().as_str()),
+            zip.parent().unwrap()
+        );
+        ui.set_show_extract(false);
+        activate(".PKGINFO");
+        assert!(ui.get_show_preview());
+        assert!(ui.get_preview_text().contains("pkgname"));
+        ui.set_show_preview(false);
+        ui.invoke_back_requested();
+        assert!(!ui.get_nested());
+        assert!(ui.get_editable_zip());
+        assert_eq!(
+            ui.get_archive_title().as_str(),
+            zip.file_name().unwrap().to_str().unwrap()
+        );
     }
 }

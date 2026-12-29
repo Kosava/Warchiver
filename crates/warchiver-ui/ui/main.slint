@@ -1,6 +1,6 @@
 import { Button, LineEdit, ComboBox, CheckBox, ProgressIndicator, ListView, Slider, TextEdit, Palette } from "std-widgets.slint";
 
-export enum Picker { archive, files, folders, output, destination }
+export enum Picker { archive, files, folders, output, destination, zip-files, zip-folders }
 
 export struct RowData {
     name: string,
@@ -88,6 +88,19 @@ export component MainWindow inherits Window {
 
     // ---- dialogs ----------------------------------------------------------------
     callback browse(Picker);
+    in-out property <bool> nested;
+    in-out property <bool> editable-zip;
+    in-out property <bool> show-preview;
+    in-out property <string> preview-title;
+    in-out property <string> preview-text;
+    in-out property <bool> show-add;
+    in-out property <bool> show-remove;
+    in-out property <string> zip-inputs;
+    in-out property <string> remove-names;
+    in-out property <int> split-index: 0;
+    callback back-requested();
+    callback edit-confirmed(bool);
+    callback remove-requested();
     in-out property <bool> picking;
     in-out property <bool> show-open;
     in-out property <string> open-path;
@@ -135,6 +148,7 @@ export component MainWindow inherits Window {
     callback save-settings(bool, bool, bool);
 
     function close-dialogs() {
+        show-preview = false; preview-text = ""; show-add = false; show-remove = false;
         show-open = false; show-password = false; show-extract = false; show-create = false; show-settings = false;
     }
 
@@ -142,13 +156,15 @@ export component MainWindow inherits Window {
         key-pressed(e) => {
             if (root.picking) { return accept; }
             if (e.text == Key.Escape) {
-                if (root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { root.close-dialogs(); }
+                if (root.show-add || root.show-remove || root.show-preview || root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { root.close-dialogs(); }
                 else if (root.busy) { root.cancel-requested(); }
                 else { root.error-text = ""; }
                 return accept;
             }
-            if (root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { return reject; }
+            if (root.show-add || root.show-remove || root.show-preview || root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { return reject; }
             if (root.busy) { return reject; }
+            if (root.nested && e.text == Key.Backspace) { root.back-requested(); return accept; }
+            if (root.editable-zip && root.selection-count > 0 && e.text == Key.Delete) { root.remove-requested(); return accept; }
             if (e.modifiers.control && e.text == ",") { root.show-settings = true; return accept; }
             if (e.modifiers.control && e.text == "o") { root.show-open = true; return accept; }
             if (e.modifiers.control && e.text == "n") { root.create-requested(); return accept; }
@@ -161,7 +177,8 @@ export component MainWindow inherits Window {
             if (e.text == Key.DownArrow) { root.nav(1, e.modifiers.shift); return accept; }
             if (e.text == Key.PageUp) { root.nav(-10, e.modifiers.shift); return accept; }
             if (e.text == Key.PageDown) { root.nav(10, e.modifiers.shift); return accept; }
-            if (e.text == Key.Return || e.text == Key.RightArrow || e.text == Key.LeftArrow) { root.row-activated(-1); return accept; }
+            if (e.text == Key.Return) { root.row-activated(-1); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.LeftArrow) { root.row-activated(-2); return accept; }
             return reject;
         }
 
@@ -178,7 +195,8 @@ export component MainWindow inherits Window {
                     Button { icon: @image-url("icons/new.svg"); text: @tr("New archive"); enabled: !root.busy; clicked => { root.create-requested(); } }
                     Button { icon: @image-url("icons/extract.svg"); text: @tr("Extract"); primary: true; enabled: !root.busy && root.archive-title != ""; clicked => { root.extract-requested(); } }
                     Button { icon: @image-url("icons/check.svg"); text: @tr("Test"); enabled: !root.busy && root.archive-title != ""; clicked => { root.test-requested(); } }
-                    if root.width >= 800px: Button { text: @tr("Add files"); enabled: !root.busy; clicked => { root.create-requested(); root.browse(Picker.files); } }
+                    if root.width >= 800px && root.archive-title != "": Button { text: @tr("View"); enabled: !root.busy && root.selection-count == 1; clicked => { root.row-activated(-3); } }
+                    if root.width >= 800px && root.archive-title == "": Button { text: @tr("Add files"); enabled: !root.busy; clicked => { root.create-requested(); root.browse(Picker.files); } }
                     Rectangle { horizontal-stretch: 1; }
                     Button { icon: @image-url("icons/settings.svg"); text: @tr("Settings"); enabled: !root.busy; clicked => { root.show-settings = true; } }
                 }
@@ -188,6 +206,9 @@ export component MainWindow inherits Window {
                 background: Theme.panel;
                 HorizontalLayout {
                     padding-left: 16px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px; spacing: 10px;
+                    if root.nested: Button { text: @tr("Back"); enabled: !root.busy; clicked => { root.back-requested(); } }
+                    if root.editable-zip: Button { text: @tr("Add to ZIP…"); enabled: !root.busy; clicked => { root.zip-inputs = ""; root.show-add = true; } }
+                    if root.editable-zip: Button { text: @tr("Remove…"); enabled: !root.busy && root.selection-count > 0; clicked => { root.remove-requested(); } }
                     Text { text: root.archive-title == "" ? "Warchiver" : root.archive-title; color: Theme.fg; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 2; }
                     Button { text: root.flat-view ? @tr("Tree view") : @tr("Flat view"); clicked => { root.view-toggled(); } }
                     filter := LineEdit {
@@ -351,12 +372,14 @@ export component MainWindow inherits Window {
             Button { text: @tr("Files…"); clicked => { root.browse(Picker.files); } }
             Button { text: @tr("Folders…"); clicked => { root.browse(Picker.folders); } }
         }
-        TextEdit { text <=> root.create-inputs; min-height: 90px; }
+        TextEdit { text <=> root.create-inputs; min-height: 60px; preferred-height: 68px; }
         Field { label: @tr("Archive path");
             LineEdit { text <=> root.create-output; placeholder-text: @tr("/path/to/new-archive"); }
             Button { text: @tr("Browse…"); clicked => { root.browse(Picker.output); } } }
         Field { label: @tr("Format");
             ComboBox { model: [@tr("tar.zst  (fast, modern)"), @tr("tar.gz  (compatible)"), @tr("tar.xz  (smallest)"), "tar.bz2", @tr("zip  (Windows friendly)"), @tr("tar  (no compression)"), "7z  (LZMA2)"]; current-index <=> root.create-format; } }
+        Field { label: @tr("Volumes");
+            ComboBox { model: [@tr("Single archive"), "1 MiB", "10 MiB", "100 MiB", "500 MiB", "1 GiB"]; current-index <=> root.split-index; } }
         Field { label: @tr("Level ") + Math.round(root.create-level);
             Slider { minimum: 1; maximum: 9; value <=> root.create-level; } }
         if root.can-encrypt || root.create-password != "" || root.create-repeat != "": Field {
@@ -379,6 +402,42 @@ export component MainWindow inherits Window {
                 enabled: root.create-password == root.create-repeat && (root.can-encrypt || root.create-password == "");
                 clicked => { root.create-confirmed(); root.show-create = false; }
             }
+        }
+    }
+
+    if root.show-preview: Modal {
+        width: root.width; height: root.height; title: @tr("Text preview"); card-width: 780px;
+        close => { root.close-dialogs(); }
+        Text { text: root.preview-title; color: Theme.dim; overflow: elide; }
+        TextEdit { text: root.preview-text; read-only: true; height: min(410px, root.height - 210px); }
+        Button { text: @tr("Close"); clicked => { root.close-dialogs(); } }
+    }
+    if root.show-add: Modal {
+        width: root.width; height: root.height; title: @tr("Add to ZIP…"); card-width: 580px;
+        close => { root.show-add = false; }
+        Text { text: root.archive-title; color: Theme.fg; overflow: elide; }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { text: @tr("Files…"); clicked => { root.browse(Picker.zip-files); } }
+            Button { text: @tr("Folders…"); clicked => { root.browse(Picker.zip-folders); } }
+        }
+        TextEdit { text <=> root.zip-inputs; height: 150px; }
+        HorizontalLayout {
+            alignment: end; spacing: 8px;
+            Button { text: @tr("Cancel"); clicked => { root.show-add = false; } }
+            Button { text: @tr("Add"); primary: true; enabled: root.zip-inputs != ""; clicked => { root.show-add = false; root.edit-confirmed(false); } }
+        }
+    }
+    if root.show-remove: Modal {
+        width: root.width; height: root.height; title: @tr("Remove from ZIP?");
+        close => { root.show-remove = false; }
+        Text { text: root.archive-title; color: Theme.fg; overflow: elide; }
+        Text { text: @tr("Selected folders and all their contents will be removed. This cannot be undone."); color: Theme.warn; wrap: word-wrap; }
+        TextEdit { text: root.remove-names; read-only: true; height: 140px; }
+        HorizontalLayout {
+            alignment: end; spacing: 8px;
+            Button { text: @tr("Cancel"); clicked => { root.show-remove = false; } }
+            Button { text: @tr("Remove"); clicked => { root.show-remove = false; root.edit-confirmed(true); } }
         }
     }
 

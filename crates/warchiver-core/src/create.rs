@@ -1,6 +1,9 @@
 //! Archive creation: 7z, zip and tar.{none,gz,bz2,xz,zst}. Written to a random temp
 //! file next to the target and renamed into place only on success (atomic).
 
+mod edit;
+mod split;
+pub use edit::edit_zip;
 use crate::entry::EntryKind;
 use crate::error::{Error, IoContext, Result};
 use crate::format::ArchiveFormat;
@@ -21,6 +24,8 @@ pub struct CreateOptions {
     /// `true`: store symlinks as symlinks (never followed). `false`: leave them out.
     pub store_symlinks: bool,
     pub overwrite: bool,
+    /// Maximum bytes per numbered volume. Never overwrite an existing set.
+    pub volume_size: Option<u64>,
     pub password: Option<String>,
 }
 
@@ -32,6 +37,7 @@ impl Default for CreateOptions {
             include_hidden: true,
             store_symlinks: true,
             overwrite: false,
+            volume_size: None,
             password: None,
         }
     }
@@ -40,6 +46,7 @@ impl Default for CreateOptions {
 #[derive(Debug, Clone, Default)]
 pub struct CreateSummary {
     pub files: u64,
+    pub volumes: Option<u32>,
     pub bytes: u64,
 }
 
@@ -128,7 +135,7 @@ struct ProgressRead<'a, 'b> {
 impl Read for ProgressRead<'_, '_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.st.cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+            return Err(io::Error::other("cancelled"));
         }
         let n = self.inner.read(buf)?;
         self.st.progress.bytes_done += n as u64;
@@ -222,8 +229,14 @@ fn write_7z(file: &mut File, items: &[Item], level: Option<u32>, password: Optio
 }
 
 fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, password: Option<&str>, st: &mut State) -> Result<()> {
-    use zip::write::SimpleFileOptions;
     let mut zw = zip::ZipWriter::new(file);
+    append_zip(&mut zw, items, level, password, st)?;
+    zw.finish()?;
+    Ok(())
+}
+
+fn append_zip(zw: &mut zip::ZipWriter<&mut File>, items: &[Item], level: Option<u32>, password: Option<&str>, st: &mut State) -> Result<()> {
+    use zip::write::SimpleFileOptions;
     for it in items {
         st.cancel.check()?;
         st.progress.current = it.rel.clone();
@@ -249,13 +262,12 @@ fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, password: Opti
                 zw.start_file(&it.rel, o)?;
                 let f = File::open(&it.abs).ctx(|| format!("open {}", it.abs.display()))?;
                 let mut r = ProgressRead { inner: f, st: &mut *st };
-                io::copy(&mut r, &mut zw).map_err(|e| fix(st.cancel, &it.rel, e))?;
+                io::copy(&mut r, zw).map_err(|e| fix(st.cancel, &it.rel, e))?;
             }
         }
         st.progress.files_done += 1;
         st.emit(false);
     }
-    zw.finish()?;
     Ok(())
 }
 
@@ -277,6 +289,9 @@ pub fn create(
         if !matches!(opts.format, F::Zip | F::SevenZ) {
             return Err(Error::Unsupported("encryption requires ZIP or 7z".into()));
         }
+    }
+    if opts.volume_size == Some(0) || (opts.volume_size.is_some() && opts.overwrite) {
+        return Err(Error::InvalidInput("split output needs a positive size and a new name".into()));
     }
     if inputs.is_empty() {
         return Err(Error::InvalidInput("nothing to add".into()));
@@ -350,10 +365,16 @@ pub fn create(
         }
         f.flush().ctx(|| "flush".into())?;
     }
-    let done = if opts.overwrite { tmp.persist(output).map(|_| ()) } else { tmp.persist_noclobber(output).map(|_| ()) };
-    done.map_err(|e| Error::io(format!("finalise {}", output.display()), e.error))?;
+    cancel.check()?;
+    let volumes = if let Some(size) = opts.volume_size {
+        Some(split::publish(tmp.as_file_mut(), output, &out_parent, size, cancel)?)
+    } else {
+        let done = if opts.overwrite { tmp.persist(output).map(|_| ()) } else { tmp.persist_noclobber(output).map(|_| ()) };
+        done.map_err(|e| Error::io(format!("finalise {}", output.display()), e.error))?;
+        None
+    };
     st.emit(true);
-    Ok(CreateSummary { files: items.iter().filter(|i| i.kind == EntryKind::File).count() as u64, bytes: total })
+    Ok(CreateSummary { volumes, files: items.iter().filter(|i| i.kind == EntryKind::File).count() as u64, bytes: total })
 }
 
 fn unreachable_format() -> Result<()> {

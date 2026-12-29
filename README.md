@@ -21,6 +21,36 @@ Možeš izabrati svetlu ili tamnu temu i prostran ili kompaktan spisak datoteka.
 
 Na Linuxu sistemski dijalozi koriste XDG Desktop Portal uz odgovarajući dodatak za desktop ili Zenity. Putanje možeš upisati i ručno.
 
+## Pregled arhive unutar arhive
+
+Dvoklik na arhivu u spisku ili taster Enter otvara njen sadržaj u istom prozoru. Na primer, iz ZIP-a možeš otvoriti Arch paket `.pkg.tar.zst` i zatim pogledati njegovu datoteku `.PKGINFO`. Dugme **Nazad** ili taster Backspace vraća te na prethodni nivo. Podrazumevano odredište za raspakivanje ostaje uz spoljnu arhivu.
+
+Warchiver privremeno izdvaja izabranu unutrašnju arhivu u privatni direktorijum i briše ga pri povratku ili normalnom zatvaranju. Dozvoljena su četiri nivoa i najviše 512 MiB po unutrašnjoj arhivi. Unutrašnje arhive su samo za čitanje. Za šifrovane ili višedelne unutrašnje arhive prvo izdvoji sve potrebne datoteke. Pregled teksta podržava UTF-8 do 256 KiB. Program ne pokreće pregledane datoteke.
+
+```sh
+warchiver list spolja.zip --inside aplikacija.pkg.tar.zst
+warchiver preview spolja.zip README.txt
+```
+
+## Izmena ZIP arhive
+
+Otvori običnu nešifrovanu ZIP arhivu, pa izaberi **Dodaj u ZIP…** za dodavanje datoteka i fascikli u koren. Ako ime već postoji, operacija se prekida. Za brisanje označi stavke i izaberi **Obriši…** ili Delete. Potvrda za fasciklu obuhvata njen sadržaj. Uspešna izmena zamenjuje original i ne čuva njegovu rezervnu kopiju.
+
+```sh
+warchiver add projekat.zip beleške.txt slike
+warchiver remove projekat.zip beleške.txt --yes
+```
+
+## Kreiranje delova
+
+U dijalogu **Nova arhiva** izaberi veličinu u polju **Podela na delove**. Za delove od 100 MiB u terminalu koristi:
+
+```sh
+warchiver compress-to kopija.7z dokumenti --split-mib 100 --headless
+```
+
+Nastaju `kopija.7z.001`, `kopija.7z.002` i ostali potrebni delovi. Sačuvaj ih zajedno. Tokom rada treba mesta za privremenu arhivu i za delove. Postojeći delovi se ne prepisuju. Za ZIP ovo je podela toka na numerisane delove, različita od višediskovnog ZIP formata `.z01`.
+
 ## Raspakivanje više arhiva
 
 Ako izabereš `slike.zip`, `backup.7z.001` i `backup.7z.002`, Warchiver prepoznaje dva posla. Delove iste arhive čita zajedno bez pravljenja spojene kopije na disku. Ako jedan posao ne uspe, obrada ostalih se nastavlja.

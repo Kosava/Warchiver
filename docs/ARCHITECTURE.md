@@ -62,7 +62,7 @@ Numeričke i `.partNN` podele se čitaju kao jedan `Read+Seek` tok (`MultiReader
 | Opasne dozvole | Nikad setuid/setgid/sticky, nikad group/other-writable | — |
 | Pad na lošem ulazu | Nema `unwrap/expect` u core-u; radna nit je u `catch_unwind` | `corrupt_and_garbage_input…` |
 
-**Poznata ograničenja (iskreno):** provere su `lstat`-bazirane, pa lokalni napadač koji **istovremeno** menja odredišni folder može da dobije TOCTOU trku — ojačanje je `openat2(RESOLVE_BENEATH)`/`cap-std` na Linuxu (faza 3). Nema ugnežđene rekurzivne ekstrakcije (pa ni `max_nested_depth` još).
+**Poznata ograničenja (iskreno):** provere su `lstat`-bazirane, pa lokalni napadač koji **istovremeno** menja odredišni folder može da dobije TOCTOU trku — ojačanje je `openat2(RESOLVE_BENEATH)`/`cap-std` na Linuxu (faza 3). Pregled unutrašnje arhive je ručan, do četiri nivoa i 512 MiB po nivou. `NestedArchive` drži privremeni direktorijum dok se korisnik ne vrati u roditeljsku arhivu.
 
 ## 4. Struktura projekta
 
@@ -84,5 +84,5 @@ Prečice: `Ctrl+O` otvori · `Ctrl+N` nova · `Ctrl+E` raspakuj · `Ctrl+T` test
 ## 5. Fazni plan
 
 1. **MVP (gotovo u ovom repou):** listanje/ekstrakcija/test zip, tar.\*, 7z, gz/bz2/xz/zst; kreiranje zip, 7z i tar.\*; multipart (`.001`, `.partNN`); batch; sigurnosni sloj + testovi; Slint UI + CLI.
-2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), višedelni RAR, dodavanje/brisanje stavki u postojećoj arhivi (rewrite u temp + rename), `max_nested_depth` + opcija „raspakuj ugnežđene".
+2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), višedelni RAR, izmena drugih formata pored nešifrovanog ZIP-a, `max_nested_depth` + opcija „raspakuj ugnežđene".
 3. **Integracija i doterivanje:** single-instance preko Unix socketa ili D-Bus-a (`zbus`) tako da FM šalje poslove u već otvoren prozor; `.desktop` + MIME + kontekst-meni akcije; `openat2`/`cap-std` ojačanje; kolone sortiranja; lokalizacija (sr/en); fuzzing (`cargo-fuzz`) nad `walk()`.

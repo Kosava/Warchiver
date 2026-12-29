@@ -1,4 +1,5 @@
 mod files;
+mod members;
 pub(crate) mod settings;
 use crate::cli::format_from_name;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -25,6 +26,10 @@ pub enum Startup {
 #[derive(Default)]
 struct State {
     archive: Option<PathBuf>,
+    parent: Option<Box<State>>,
+    nested: Option<warchiver_core::preview::NestedArchive>,
+    title: SharedString,
+    editable: bool,
     entries: Vec<Entry>,
     expanded: HashSet<String>,
     filter: String,
@@ -49,6 +54,9 @@ enum Outcome {
     Batch(Vec<(Job, Result<ExtractSummary, Error>)>),
     Tested(ExtractSummary),
     Created(PathBuf, CreateSummary),
+    Preview(String, String),
+    Nested(warchiver_core::preview::NestedArchive, Vec<Entry>),
+    Edited(PathBuf),
 }
 
 // ------------------------------------------------------------------ view plumbing
@@ -135,10 +143,34 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
     st.cancel = None;
     let sr = ui.get_serbian();
     match res {
+        Ok(Outcome::Preview(title, text)) => {
+            ui.set_preview_title(title.into());
+            ui.set_preview_text(text.into());
+            ui.set_show_preview(true);
+            ui.set_status(SharedString::new());
+        }
+        Ok(Outcome::Nested(temp, entries)) => {
+            let title = temp.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let parent = Box::new(std::mem::take(&mut *st));
+            st.archive = Some(temp.path.clone());
+            st.nested = Some(temp);
+            st.parent = Some(parent);
+            st.title = title.into();
+            st.entries = entries;
+            members::display(ui, &mut st);
+        }
+        Ok(Outcome::Edited(path)) => {
+            drop(st);
+            start_open(ui, sh, path);
+        }
         Ok(Outcome::Listed { archive, entries, volumes }) => {
             let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            ui.set_archive_title(if volumes > 1 { if sr { format!("{name} (delova: {volumes})") } else { format!("{name} ({volumes} volumes)") } } else { name }.into());
-            ui.set_status((if sr { format!("Broj stavki: {}", entries.len()) } else { format!("{} entries", entries.len()) }).into());
+            st.title = if volumes <= 1 { name } else if sr { format!("{name} (delova: {volumes})") } else { format!("{name} ({volumes} volumes)") }.into();
+            st.parent = None;
+            st.nested = None;
+            st.editable = volumes == 1 && archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                && !entries.iter().any(|e| e.encrypted);
+            st.filter.clear();
             let hostile = entries.iter().filter(|e| !warchiver_core::safety::is_path_safe(&e.path)).count();
             if hostile > 0 {
                 ui.set_error_text((if sr { format!("Broj stavki sa nebezbednim putanjama: {hostile}. Njihovo raspakivanje je blokirano.") } else { format!("⚠ {hostile} entries have unsafe paths (../, absolute, drive letters). They will be blocked on extraction.") }).into());
@@ -148,7 +180,7 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
             st.entries = entries;
             st.expanded.clear();
             st.selected.clear();
-            rebuild(ui, &mut st);
+            members::display(ui, &mut st);
         }
         Ok(Outcome::Extracted(s)) => {
             ui.set_status(summary_text(&s, sr).into());
@@ -164,6 +196,10 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
             }
         }
         Ok(Outcome::Tested(s)) => ui.set_status((if sr { format!("Arhiva je ispravna — provereno datoteka: {} ({})", s.files, human_size(s.bytes)) } else { format!("Archive OK — {} files, {} verified", s.files, human_size(s.bytes)) }).into()),
+        Ok(Outcome::Created(p, CreateSummary { volumes: Some(n), .. })) => {
+            let label = if sr { "Broj delova" } else { "Volumes" };
+            ui.set_status(format!("{label}: {n} — {}.001", p.display()).into());
+        }
         Ok(Outcome::Created(p, s)) => ui.set_status((if sr { format!("Napravljena arhiva {} — datoteka: {} ({})", p.display(), s.files, human_size(s.bytes)) } else { format!("Created {} ({} files, {})", p.display(), s.files, human_size(s.bytes)) }).into()),
         Err(Error::Cancelled) => ui.set_status((if sr { "Otkazano" } else { "Cancelled" }).into()),
         Err(Error::Password) if st.pending_open.is_some() => {
@@ -231,6 +267,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
     settings::connect(&ui);
     files::connect(&ui);
     let sh: Shared = Arc::new(Mutex::new(State::default()));
+    members::connect(&ui, &sh);
 
     ui.on_open_requested({
         let (w, sh) = (ui.as_weak(), sh.clone());
@@ -321,8 +358,18 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
         move |i: i32| {
             let Some(ui) = w.upgrade() else { return };
             let mut st = lock(&sh);
-            let idx = if i >= 0 { Some(i as usize) } else { st.cursor };
+            let idx = match i {
+                -3 => st.rows.iter().position(|r| st.selected.contains(&r.path)),
+                i if i >= 0 => Some(i as usize),
+                _ => st.cursor,
+            };
             let Some(row) = idx.and_then(|i| st.rows.get(i)).cloned() else { return };
+            if !row.is_dir {
+                if i == -2 || ui.get_busy() { return; }
+                drop(st);
+                members::open(&ui, &sh, row);
+                return;
+            }
             if row.is_dir && !st.flat && st.filter.is_empty() && !st.expanded.remove(&row.path) {
                 st.expanded.insert(row.path.clone());
             }
@@ -375,8 +422,10 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
         move || {
             let Some(ui) = w.upgrade() else { return };
             let st = lock(&sh);
-            let Some(a) = &st.archive else { return };
-            let dir = a.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into());
+            let mut outer = &*st;
+            while let Some(parent) = outer.parent.as_deref() { outer = parent; }
+            let Some(a) = &outer.archive else { return };
+            let dir = a.parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into());
             ui.set_extract_password(SharedString::new());
             ui.set_extract_dest(dir.into());
             ui.set_extract_selected_only(!st.selected.is_empty());
@@ -468,6 +517,8 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
             let opts = CreateOptions {
                 password: (!password.is_empty()).then(|| password.to_string()),
                 format: fmt,
+                volume_size: [0u64, 1, 10, 100, 500, 1024].get(ui.get_split_index() as usize)
+                    .filter(|&&v| v != 0).map(|&v| v << 20),
                 level: Some(ui.get_create_level().round() as u32),
                 include_hidden: ui.get_create_hidden(),
                 store_symlinks: ui.get_create_symlinks(),

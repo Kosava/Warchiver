@@ -152,7 +152,7 @@ pub fn archive_stem(file_name: &str) -> String {
 }
 
 /// Scan `dir` for `prefix<digits>suffix` siblings (case-insensitive).
-fn scan_numbered(dir: &Path, prefix: &str, suffix: &str) -> Result<BTreeMap<u32, PathBuf>> {
+pub(crate) fn scan_numbered(dir: &Path, prefix: &str, suffix: &str) -> Result<BTreeMap<u32, PathBuf>> {
     let (p, sfx) = (prefix.to_ascii_lowercase(), suffix.to_ascii_lowercase());
     let mut map = BTreeMap::new();
     let rd = std::fs::read_dir(dir).ctx(|| format!("read directory {}", dir.display()))?;
