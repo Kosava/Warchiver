@@ -65,6 +65,30 @@ Ako je postavljena promenljiva `WARCHIVER_PASSWORD`, program koristi njenu vredn
 )
 ```
 
+## Arch Linux i desni klik
+
+Za lokalnu izgradnju paketa iz kloniranog repozitorijuma potrebni su `base-devel` i Git. Iz korena projekta pokreni kao običan korisnik:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+[PKGBUILD](packaging/arch/PKGBUILD) koristi izvorni kod iz ovog repozitorijuma. Komanda `makepkg -s` pravi paket bez instaliranja aplikacije.
+
+**Dolphin** učitava akcije iz `/usr/share/kio/servicemenus/`. Nakon instalacije ponovo pokreni Dolphin. Ako akcije nisu vidljive, proveri podešavanja kontekstnog menija.
+
+**Thunar** čuva akcije po korisniku. Zatvori Thunar, zatim pokreni `warchiver-thunar install` bez sudo i ponovo otvori Thunar. Alat čuva rezervnu kopiju postojeće datoteke `uca.xml` u istom direktorijumu. Za uklanjanje samo Warchiver akcija pokreni `warchiver-thunar remove` pre deinstalacije paketa. Za alat je potreban Python.
+
+| Akcija | Rezultat |
+| --- | --- |
+| Compress with Warchiver… | Otvara dijalog za pakovanje sa unapred izabranim datotekama i direktorijumima. |
+| Extract here | Raspakuje svaku arhivu pored njene izvorne datoteke. |
+| Extract to separate folders | Pravi poseban direktorijum za svaku arhivu pored nje. |
+| Extract to… | Otvara sistemski dijalog i pravi zasebne direktorijume u izabranom odredištu. |
+
+Za šifrovanu arhivu otvori Warchiver i unesi lozinku u dijalogu za raspakivanje. Za akciju **Extract to…** potreban je funkcionalan sistemski dijalog za izbor direktorijuma.
+
 ## Izgradnja i pokretanje
 
 Potrebni su noviji stabilni Rust sa Cargo alatom, C alatni lanac, pkg-config i razvojne datoteke za liblzma (XZ) i libarchive sa RAR5 podrškom. Za grafički prikaz potrebna je desktop sesija.

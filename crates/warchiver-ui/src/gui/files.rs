@@ -61,7 +61,7 @@ fn append(current: &str, paths: &[PathBuf]) -> Result<String, &'static str> {
     Ok(result)
 }
 
-fn apply(ui: &MainWindow, kind: Picker, paths: &[PathBuf]) -> Result<(), &'static str> {
+pub(super) fn apply(ui: &MainWindow, kind: Picker, paths: &[PathBuf]) -> Result<(), &'static str> {
     let Some(first) = paths.first() else {
         return Ok(());
     };

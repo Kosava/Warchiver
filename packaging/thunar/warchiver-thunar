@@ -1,0 +1,101 @@
+#!/usr/bin/python3
+"""Install or remove Warchiver actions for the current Thunar user."""
+import argparse
+import os
+from pathlib import Path
+import tempfile
+from xml.dom import minidom
+
+ARCHIVES = ";".join(
+    "*." + suffix
+    for ext in "zip 7z rar tar gz tgz bz2 tbz2 xz txz zst tzst 001".split()
+    for suffix in dict.fromkeys((ext, ext.upper()))
+)
+ACTIONS = {
+    "warchiver-compress": ("Compress with Warchiver…", "compress", "*"),
+    "warchiver-here": ("Warchiver — Extract here", "extract-here --single-folder", ARCHIVES),
+    "warchiver-folders": ("Warchiver — Extract to separate folders", "extract-here", ARCHIVES),
+    "warchiver-choose": ("Warchiver — Extract to…", "extract-choose", ARCHIVES),
+}
+
+
+def make_action(doc, key):
+    name, command, patterns = ACTIONS[key]
+    action = doc.createElement("action")
+    for tag, value in (
+        ("icon", "package-x-generic"),
+        ("name", name),
+        ("unique-id", key),
+        ("command", f"warchiver {command} -- %F"),
+        ("patterns", patterns),
+    ):
+        node = doc.createElement(tag)
+        node.appendChild(doc.createTextNode(value))
+        action.appendChild(node)
+    if patterns == "*":
+        action.appendChild(doc.createElement("directories"))
+    for kind in ("audio", "image", "other", "text", "video"):
+        action.appendChild(doc.createElement(kind + "-files"))
+    return action
+
+
+def update(path, install):
+    if path.is_symlink():
+        raise SystemExit(f"Refusing to replace a symbolic link: {path}")
+    old = path.read_bytes() if path.exists() else None
+    if old is None and not install:
+        return
+    if old is None:
+        dirs = os.getenv("XDG_CONFIG_DIRS") or "/etc/xdg"
+        defaults = (Path(d) / "Thunar/uca.xml" for d in dirs.split(":") if d)
+        data = next((p.read_bytes() for p in defaults if p.is_file()), b"<actions/>")
+    else:
+        data = old
+    doc = minidom.parseString(data)
+    root = doc.documentElement
+    if root.tagName != "actions":
+        raise SystemExit("Unexpected Thunar configuration. No changes made.")
+    removed = set()
+    for action in list(root.getElementsByTagName("action")):
+        ids = action.getElementsByTagName("unique-id")
+        if not ids or not ids[0].firstChild:
+            continue
+        key = ids[0].firstChild.nodeValue
+        if key not in ACTIONS:
+            continue
+        if install and key not in removed:
+            root.replaceChild(make_action(doc, key), action)
+        else:
+            root.removeChild(action)
+        removed.add(key)
+    if not install and not removed:
+        return
+    if install:
+        for key in ACTIONS:
+            if key not in removed:
+                root.appendChild(make_action(doc, key))
+    result = doc.toxml(encoding="UTF-8")
+    if result == old:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if old is not None:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix="uca.xml.bak-", delete=False) as backup:
+            backup.write(old)
+            print("Backup:", backup.name)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp.write(result)
+    try:
+        if (path.read_bytes() if path.exists() else None) != old:
+            raise SystemExit("Thunar configuration changed. Retry after closing Thunar.")
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+    print("Updated", path)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["install", "remove"])
+    args = parser.parse_args()
+    config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    update(config / "Thunar/uca.xml", args.action == "install")

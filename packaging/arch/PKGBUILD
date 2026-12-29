@@ -1,0 +1,45 @@
+# Local build from the checkout containing this PKGBUILD.
+pkgname=warchiver
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Rust and Slint archive manager with Dolphin and Thunar actions'
+arch=('x86_64')
+url='https://github.com/Kosava/Warchiver'
+license=('Apache-2.0')
+depends=('glibc' 'libgcc' 'fontconfig' 'libarchive' 'xz' 'libxkbcommon'
+         'libx11' 'libxcursor' 'libxrandr' 'libxi' 'wayland' 'libglvnd')
+makedepends=('cargo' 'pkgconf')
+checkdepends=('desktop-file-utils' 'python')
+optdepends=('dolphin: KDE service menus'
+            'thunar: custom actions'
+            'python: install and remove Thunar actions'
+            'unrar: verify RAR checksums'
+            'xdg-desktop-portal: native file chooser'
+            'zenity: fallback file chooser')
+options=('!lto')
+
+prepare() {
+    mkdir -p "$srcdir/$pkgname"
+    cp -a "$startdir"/../../{Cargo.toml,Cargo.lock,crates} "$srcdir/$pkgname/"
+}
+
+build() {
+    cd "$srcdir/$pkgname"
+    cargo build --release --locked --workspace
+}
+
+check() {
+    cd "$srcdir/$pkgname"
+    cargo test --release --locked --workspace
+    desktop-file-validate "$startdir/../warchiver.desktop"
+    python "$startdir/../test_actions.py" "${CARGO_TARGET_DIR:-$PWD/target}/release/warchiver"
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+    install -Dm755 "${CARGO_TARGET_DIR:-$PWD/target}/release/warchiver" "$pkgdir/usr/bin/warchiver"
+    install -Dm755 "$startdir/../thunar/warchiver-thunar" "$pkgdir/usr/bin/warchiver-thunar"
+    install -Dm644 "$startdir/../warchiver.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$startdir"/../dolphin/*.desktop -t "$pkgdir/usr/share/kio/servicemenus"
+    install -Dm644 "$startdir/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

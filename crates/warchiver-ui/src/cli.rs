@@ -42,13 +42,23 @@ struct ExtractArgs {
 #[derive(Subcommand)]
 enum Cmd {
     /// Open an archive in the browser window
-    Open { path: PathBuf },
+    Open { path: Option<PathBuf> },
+    /// Open the creation dialog with the selected files and folders
+    Compress {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
     /// Extract next to the archive(s)
     ExtractHere {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
         #[command(flatten)]
         args: ExtractArgs,
+    },
+    /// Ask for a destination folder and extract each archive into a separate folder
+    ExtractChoose {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
     },
     /// Extract into a chosen directory
     ExtractTo {
@@ -130,15 +140,19 @@ impl ProgressSink for TermSink {
     }
 }
 
-fn plan_here(paths: &[PathBuf], single: bool) -> Result<(Vec<Job>, BatchMode), Error> {
-    let dest = paths
-        .first()
-        .and_then(|p| p.parent())
-        .map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p })
-        .unwrap_or(Path::new("."))
-        .to_path_buf();
+fn plan_here(paths: &[PathBuf], single: bool) -> Result<Vec<Job>, Error> {
     let mode = if single { BatchMode::SingleFolder } else { BatchMode::SeparateFolders };
-    Ok((batch::plan(paths, &dest, mode)?, mode))
+    // A file manager's search results can span several parent directories.
+    let mut groups = std::collections::BTreeMap::<&Path, Vec<PathBuf>>::new();
+    for path in paths {
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        groups.entry(parent).or_default().push(path.clone());
+    }
+    let mut jobs = Vec::new();
+    for (parent, inputs) in groups {
+        jobs.extend(batch::plan(&inputs, parent, mode)?);
+    }
+    Ok(jobs)
 }
 
 fn run_jobs_headless(jobs: Vec<Job>, opts: ExtractOptions) -> i32 {
@@ -167,11 +181,19 @@ pub fn run() -> i32 {
     let res: Result<i32, Error> = (|| {
         Ok(match cli.cmd {
             None => gui::run(Startup::Nothing),
-            Some(Cmd::Open { path }) => gui::run(Startup::Open(path)),
+            Some(Cmd::Open { path }) => gui::run(path.map_or(Startup::Nothing, Startup::Open)),
+            Some(Cmd::Compress { paths }) => gui::run(Startup::Create(paths)),
             Some(Cmd::ExtractHere { paths, args }) => {
-                let (jobs, _) = plan_here(&paths, args.single_folder)?;
+                let jobs = plan_here(&paths, args.single_folder)?;
                 let opts = extract_opts(&args);
                 if args.headless { run_jobs_headless(jobs, opts) } else { gui::run(Startup::Extract(jobs, Box::new(opts))) }
+            }
+            Some(Cmd::ExtractChoose { paths }) => {
+                let Some(dest) = rfd::FileDialog::new().set_title("Extract archives to").pick_folder() else {
+                    return Ok(0);
+                };
+                let jobs = batch::plan(&paths, &dest, BatchMode::SeparateFolders)?;
+                gui::run(Startup::Extract(jobs, Box::default()))
             }
             Some(Cmd::ExtractTo { dest, paths, args }) => {
                 let mode = if args.single_folder { BatchMode::SingleFolder } else { BatchMode::SeparateFolders };
@@ -234,6 +256,31 @@ pub fn run() -> i32 {
         Err(e) => {
             eprintln!("warchiver: {e}");
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_entry_accepts_optional_file() {
+        let cli = Cli::try_parse_from(["warchiver", "open", "--"]).unwrap();
+        assert!(matches!(cli.cmd, Some(Cmd::Open { path: None })));
+        let cli = Cli::try_parse_from(["warchiver", "open", "--", "-my file.zip"]).unwrap();
+        assert!(matches!(cli.cmd, Some(Cmd::Open { path: Some(p) }) if p == Path::new("-my file.zip")));
+    }
+
+    #[test]
+    fn file_manager_arguments_remain_separate_paths() {
+        for command in ["compress", "extract-choose"] {
+            let cli = Cli::try_parse_from(["warchiver", command, "--", "-file.zip", "čaj 1.7z"]).unwrap();
+            let paths = match cli.cmd {
+                Some(Cmd::Compress { paths } | Cmd::ExtractChoose { paths }) => paths,
+                _ => panic!("wrong action"),
+            };
+            assert_eq!(paths, ["-file.zip", "čaj 1.7z"].map(PathBuf::from));
         }
     }
 }

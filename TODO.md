@@ -7,7 +7,9 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 - [ ] Vezati upis za otvoreni direktorijum preko cap-std ili openat2 i proveriti ponašanje kada se odredište promeni tokom rada.
 - [ ] Pokriti CLI integracionim testovima za ZIP, nedostajući deo, mešovitu grupu i izlazne kodove.
 - [ ] Uvesti Linux CI koji gradi program i pokreće cargo test --locked.
-- [ ] Proveriti pokretanje iz menija bez argumenta i otvaranje datoteke preko .desktop unosa. Trenutni Exec zahteva putanju.
+- [x] Omogućiti pokretanje iz menija bez argumenta i otvaranje datoteke preko .desktop unosa.
+- [x] Dodati lokalni PKGBUILD za Arch Linux x86_64.
+- [ ] Ručno proveriti desni klik u Dolphinu i Thunaru na stvarnoj desktop sesiji.
 - [ ] Dodati tekstove obe licence iz Cargo manifesta i uputstvo za instalaciju paketa.
 - [ ] Ručno proveriti otvaranje, izbor stavki, prekid i greške na X11 i Waylandu.
 
@@ -20,7 +22,7 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 - [x] Omogućiti kreiranje 7z iz grafičkog interfejsa i terminala.
 - [ ] Proveriti razmenu arhiva sa zvaničnim 7-Zip-om.
 - [x] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
-- [ ] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
+- [x] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
 
 ## Kasnije
 

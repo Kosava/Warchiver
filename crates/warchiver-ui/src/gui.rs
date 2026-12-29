@@ -16,6 +16,7 @@ slint::include_modules!();
 pub enum Startup {
     Nothing,
     Open(PathBuf),
+    Create(Vec<PathBuf>),
     Extract(Vec<Job>, Box<ExtractOptions>),
     Compress { output: PathBuf, inputs: Vec<PathBuf>, opts: Box<CreateOptions> },
 }
@@ -488,6 +489,11 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
     match startup {
         Startup::Nothing => {}
         Startup::Open(p) => start_open(&ui, &sh, p),
+        Startup::Create(paths) => {
+            if let Err(msg) = files::apply(&ui, Picker::Files, &paths) {
+                ui.set_error_text(msg.into());
+            }
+        }
         Startup::Extract(jobs, opts) => {
             spawn(&ui, &sh, "Extracting…", move |cancel, sink| Ok(Outcome::Batch(batch::run(&jobs, &opts, sink, cancel))));
         }
