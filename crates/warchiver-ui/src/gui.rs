@@ -2,7 +2,7 @@ mod files;
 mod members;
 pub(crate) mod settings;
 use crate::cli::format_from_name;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,6 +32,7 @@ struct State {
     editable: bool,
     entries: Vec<Entry>,
     expanded: HashSet<String>,
+    last_expansion: Option<(String, std::time::Instant)>,
     filter: String,
     flat: bool,
     rows: Vec<Row>,
@@ -82,8 +83,26 @@ fn publish(ui: &MainWindow, st: &State) {
     ui.set_selection_count(st.selected.len() as i32);
 }
 
+// Keep each TouchArea alive across press, repaint and release. Replacing the
+// ListView model on mouse-down loses the grab and Slint's double-click state.
+fn publish_selection(ui: &MainWindow, st: &State) {
+    let model = ui.get_rows();
+    for (i, row) in st.rows.iter().enumerate() {
+        let Some(mut data) = model.row_data(i) else { continue };
+        let selected = st.selected.contains(&row.path);
+        let cursor = st.cursor == Some(i);
+        if data.selected != selected || data.cursor != cursor {
+            data.selected = selected;
+            data.cursor = cursor;
+            model.set_row_data(i, data);
+        }
+    }
+    ui.set_selection_count(st.selected.len() as i32);
+}
+
 fn rebuild(ui: &MainWindow, st: &mut State) {
     st.rows = build_rows(&st.entries, &st.expanded, &st.filter, st.flat);
+    st.last_expansion = None;
     st.anchor = None;
     st.cursor = None;
     publish(ui, st);
@@ -350,7 +369,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 st.anchor = Some(i);
             }
             st.cursor = Some(i);
-            publish(&ui, &st);
+            publish_selection(&ui, &st);
         }
     });
     let activate = {
@@ -370,12 +389,31 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 members::open(&ui, &sh, row);
                 return;
             }
-            if row.is_dir && !st.flat && st.filter.is_empty() && !st.expanded.remove(&row.path) {
+            // Expansion rebuilds the tree between clicks. Ignore the second
+            // click on the same folder instead of immediately collapsing it.
+            if let Some((path, when)) = st.last_expansion.take() {
+                if i >= 0 && path == row.path && when.elapsed() < std::time::Duration::from_millis(400) {
+                    return;
+                }
+            }
+            if st.flat || !st.filter.is_empty() {
+                // A search result can be several directories deep. Reveal the whole path.
+                st.filter.clear();
+                st.flat = false;
+                ui.set_filter_text(SharedString::new());
+                ui.set_flat_view(false);
+                for ancestor in Path::new(&row.path).ancestors().filter(|p| !p.as_os_str().is_empty()) {
+                    st.expanded.insert(ancestor.to_string_lossy().into_owned());
+                }
+            } else if !st.expanded.remove(&row.path) {
                 st.expanded.insert(row.path.clone());
             }
-            let keep = idx;
+            if i >= 0 && st.expanded.contains(&row.path) {
+                st.last_expansion = Some((row.path.clone(), std::time::Instant::now()));
+            }
             st.rows = build_rows(&st.entries, &st.expanded, &st.filter, st.flat);
-            st.cursor = keep.map(|k| k.min(st.rows.len().saturating_sub(1)));
+            st.cursor = st.rows.iter().position(|r| r.path == row.path);
+            st.anchor = st.cursor;
             publish(&ui, &st);
         }
     };
@@ -403,7 +441,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 st.anchor = Some(new);
             }
             st.cursor = Some(new);
-            publish(&ui, &st);
+            publish_selection(&ui, &st);
         }
     });
     ui.on_select_all({
@@ -412,7 +450,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
             if let Some(ui) = w.upgrade() {
                 let mut st = lock(&sh);
                 st.selected = st.rows.iter().map(|r| r.path.clone()).collect();
-                publish(&ui, &st);
+                publish_selection(&ui, &st);
             }
         }
     });

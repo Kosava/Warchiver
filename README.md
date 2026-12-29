@@ -21,6 +21,8 @@ Možeš izabrati svetlu ili tamnu temu i prostran ili kompaktan spisak datoteka.
 
 Na Linuxu sistemski dijalozi koriste XDG Desktop Portal uz odgovarajući dodatak za desktop ili Zenity. Putanje možeš upisati i ručno.
 
+Klik na fasciklu širi ili skuplja njenu granu stabla. Ako si u ravnoj listi ili rezultatima pretrage, klik na fasciklu otvara njenu putanju u stablu i uklanja filter. Za izbor bez otvaranja koristi Ctrl ili Shift uz klik.
+
 ## Pregled arhive unutar arhive
 
 Dvoklik na arhivu u spisku ili taster Enter otvara njen sadržaj u istom prozoru. Na primer, iz ZIP-a možeš otvoriti Arch paket `.pkg.tar.zst` i zatim pogledati njegovu datoteku `.PKGINFO`. Dugme **Nazad** ili taster Backspace vraća te na prethodni nivo. Podrazumevano odredište za raspakivanje ostaje uz spoljnu arhivu.

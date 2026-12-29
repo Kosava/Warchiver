@@ -274,13 +274,21 @@ export component MainWindow inherits Window {
                             Text { text: row.modified; color: Theme.dim; width: 152px; vertical-alignment: center; }
                         }
                         ta := TouchArea {
+                            property <bool> plain-click;
+                            enabled: !root.busy;
                             pointer-event(ev) => {
                                 if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                                    self.plain-click = !ev.modifiers.control && !ev.modifiers.shift;
                                     root.row-clicked(i, ev.modifiers.control, ev.modifiers.shift);
                                     fs.focus();
                                 }
                             }
-                            double-clicked => { root.row-activated(i); }
+                            clicked => {
+                                if (row.is-dir && self.plain-click) { root.row-activated(i); }
+                            }
+                            double-clicked => {
+                                if (!row.is-dir && self.plain-click) { root.row-activated(i); }
+                            }
                         }
                     }
                 }

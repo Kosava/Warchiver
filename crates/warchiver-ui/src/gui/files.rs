@@ -309,9 +309,12 @@ mod tests {
         let pkg = dir.path().join("app.pkg.tar.zst");
         let meta = dir.path().join(".PKGINFO");
         std::fs::write(&meta, "pkgname = test").unwrap();
+        let usr = dir.path().join("usr");
+        std::fs::create_dir_all(usr.join("bin")).unwrap();
+        std::fs::write(usr.join("bin/app"), "test").unwrap();
         create(
             &pkg,
-            &[meta],
+            &[meta, usr],
             &CreateOptions::default(),
             &NullSink,
             &CancelToken::new(),
@@ -332,34 +335,68 @@ mod tests {
             .map(PathBuf::from)
             .unwrap_or(zip);
         let ui = build(Startup::Open(zip.clone())).unwrap();
+        ui.window().set_size(slint::PhysicalSize::new(900, 640));
+        ui.set_compact(false);
+        ui.show().unwrap();
         let wait = || {
             while ui.get_busy() {
                 rx.recv_timeout(Duration::from_secs(10)).unwrap()();
             }
             assert_eq!(ui.get_error_text(), "");
         };
-        let activate = |suffix: &str| {
+        let click = |suffix: &str, count: usize| {
+            use slint::platform::{PointerEventButton, WindowEvent};
+            let window = ui.window();
             let index = ui
                 .get_rows()
                 .iter()
                 .position(|row| row.path.ends_with(suffix))
                 .unwrap() as i32;
-            ui.invoke_row_clicked(index, false, false);
-            ui.invoke_row_activated(index);
+            // Hit the real ListView row, including a paint between press and release.
+            let height = if ui.get_compact() { 26. } else { 38. };
+            let position = slint::LogicalPosition::new(104., 138. + (index as f32 + 0.5) * height);
+            let button = PointerEventButton::Left;
+            window.take_snapshot().unwrap();
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            for _ in 0..count {
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                window.take_snapshot().unwrap();
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
+                window.take_snapshot().unwrap();
+            }
             wait();
         };
         wait();
         assert!(ui.get_editable_zip());
-        activate(".pkg.tar.zst");
+        click(".pkg.tar.zst", 2);
         assert!(ui.get_nested());
         assert!(!ui.get_editable_zip());
+        let visible = |path: &str| ui.get_rows().iter().any(|r| r.path == path);
+        assert!(!visible("usr/bin"));
+        click("usr", 1);
+        assert!(visible("usr/bin"));
+        click("usr/bin", 1);
+        assert!(ui.get_rows().iter().any(|r| r.path.starts_with("usr/bin/")));
+        click("usr", 1);
+        assert!(!visible("usr/bin"));
+        ui.set_compact(true);
+        click("usr", 2);
+        assert!(
+            visible("usr/bin"),
+            "double click must leave the folder open"
+        );
+        ui.invoke_view_toggled();
+        assert!(ui.get_flat_view());
+        click("usr/bin", 1);
+        assert!(!ui.get_flat_view());
+        assert!(ui.get_rows().iter().any(|r| r.path.starts_with("usr/bin/")));
         ui.invoke_extract_requested();
         assert_eq!(
             Path::new(ui.get_extract_dest().as_str()),
             zip.parent().unwrap()
         );
         ui.set_show_extract(false);
-        activate(".PKGINFO");
+        click(".PKGINFO", 2);
         assert!(ui.get_show_preview());
         assert!(ui.get_preview_text().contains("pkgname"));
         ui.set_show_preview(false);
