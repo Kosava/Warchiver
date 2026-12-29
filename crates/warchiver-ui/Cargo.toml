@@ -14,7 +14,8 @@ path = "src/main.rs"
 warchiver-core = { path = "../warchiver-core" }
 clap = { version = "4", features = ["derive", "env"] }
 rpassword = "7.5"
-slint = { version = "1.12", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
+rfd = "0.18"
+slint = { version = "1.12", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-software", "renderer-femtovg"] }
 
 [build-dependencies]
 slint-build = "1.12"

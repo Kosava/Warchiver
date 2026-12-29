@@ -4,6 +4,15 @@ Warchiver je menadžer arhiva za Linux napisan u Rustu. Ima grafički interfejs 
 
 **0.1.0 · rana razvojna verzija** · [Plan razvoja](TODO.md) · [Arhitektura](docs/ARCHITECTURE.md)
 
+## Rad u grafičkom interfejsu
+
+- **Open → Browse…** otvara sistemski dijalog za izbor arhive. Možeš i da prevučeš jednu arhivu sa prepoznatljivim nastavkom na glavni prozor.
+- **New archive** nudi izbor datoteka i direktorijuma preko dugmadi **Files…** i **Folders…**. Dugme **Browse…** uz putanju arhive bira gde će biti sačuvana.
+- Prevlačenje više stavki, jednog direktorijuma ili obične datoteke na glavni prozor otvara nov spisak za pakovanje. Dok je dijalog za kreiranje otvoren, prevučene stavke se dodaju spisku, uključujući arhive. Pakovanje počinje tek nakon klika na **Create**.
+- U dijalogu **Extract** izaberi odredište preko **Browse…** ili prevuci jedan direktorijum na dijalog. Za grupno raspakivanje koristi komandu ispod.
+
+Na Linuxu sistemski dijalozi koriste XDG Desktop Portal uz odgovarajući dodatak za desktop ili Zenity. Putanje možeš upisati i ručno.
+
 ## Raspakivanje više arhiva
 
 Ako izabereš `slike.zip`, `backup.7z.001` i `backup.7z.002`, Warchiver prepoznaje dva posla. Delove iste arhive čita zajedno bez pravljenja spojene kopije na disku. Ako jedan posao ne uspe, obrada ostalih se nastavlja.

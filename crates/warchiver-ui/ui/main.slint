@@ -1,5 +1,7 @@
 import { Button, LineEdit, ComboBox, CheckBox, ProgressIndicator, ListView, Slider, TextEdit, Palette } from "std-widgets.slint";
 
+export enum Picker { archive, files, folders, output, destination }
+
 export struct RowData {
     name: string,
     path: string,
@@ -84,6 +86,8 @@ export component MainWindow inherits Window {
     in-out property <bool> dark: true;
 
     // ---- dialogs ----------------------------------------------------------------
+    callback browse(Picker);
+    in-out property <bool> picking;
     in-out property <bool> show-open;
     in-out property <string> open-path;
     in-out property <bool> show-password;
@@ -132,6 +136,7 @@ export component MainWindow inherits Window {
 
     fs := FocusScope {
         key-pressed(e) => {
+            if (root.picking) { return accept; }
             if (e.text == Key.Escape) {
                 if (root.show-open || root.show-password || root.show-extract || root.show-create) { root.close-dialogs(); }
                 else if (root.busy) { root.cancel-requested(); }
@@ -165,7 +170,7 @@ export component MainWindow inherits Window {
                     Button { text: "New archive"; enabled: !root.busy; clicked => { root.create-requested(); } }
                     Button { text: "Extract"; primary: true; enabled: !root.busy && root.archive-title != ""; clicked => { root.extract-requested(); } }
                     Button { text: "Test"; enabled: !root.busy && root.archive-title != ""; clicked => { root.test-requested(); } }
-                    Button { text: "Add files"; enabled: !root.busy; clicked => { root.create-requested(); } }
+                    Button { text: "Add files"; enabled: !root.busy; clicked => { root.create-requested(); root.browse(Picker.files); } }
                     Button { text: root.flat-view ? "Tree view" : "Flat view"; clicked => { root.view-toggled(); } }
                     filter := LineEdit {
                         placeholder-text: "Filter (Ctrl+F)";
@@ -205,7 +210,7 @@ export component MainWindow inherits Window {
                 background: Theme.panel;
                 vertical-stretch: 1;
                 if root.rows.length == 0: Text {
-                    text: root.archive-title == "" ? "No archive open" : "Nothing to show";
+                    text: root.archive-title == "" ? "Drop an archive to open it, or drop files and folders to pack them" : "Nothing to show";
                     color: Theme.dim; horizontal-alignment: center; vertical-alignment: center;
                 }
                 ListView {
@@ -273,6 +278,7 @@ export component MainWindow inherits Window {
         }
         HorizontalLayout {
             alignment: end; spacing: 8px;
+            Button { text: "Browse…"; clicked => { root.browse(Picker.archive); } }
             Button { text: "Cancel"; clicked => { root.show-open = false; } }
             Button { text: "Open"; primary: true; clicked => { root.show-open = false; root.open-requested(root.open-path); } }
         }
@@ -297,7 +303,8 @@ export component MainWindow inherits Window {
         width: root.width; height: root.height; title: "Extract options";
         close => { root.show-extract = false; }
         Field { label: "Destination";
-            LineEdit { text <=> root.extract-dest; init => { self.focus(); } accepted => { root.show-extract = false; root.extract-confirmed(); } } }
+            LineEdit { text <=> root.extract-dest; init => { self.focus(); } accepted => { root.show-extract = false; root.extract-confirmed(); } }
+            Button { text: "Browse…"; clicked => { root.browse(Picker.destination); } } }
         Field { label: "If file exists";
             ComboBox { model: ["Keep both (rename)", "Overwrite", "Skip", "Stop with error"]; current-index <=> root.extract-overwrite; } }
         Field { label: "Subfolder";
@@ -317,10 +324,16 @@ export component MainWindow inherits Window {
     if root.show-create: Modal {
         width: root.width; height: root.height; title: "Create archive"; card-width: 600px;
         close => { root.show-create = false; }
-        Text { text: "Files and folders to add (one path per line)"; color: Theme.dim; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "Drop here or add paths, one per line"; color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: "Files…"; clicked => { root.browse(Picker.files); } }
+            Button { text: "Folders…"; clicked => { root.browse(Picker.folders); } }
+        }
         TextEdit { text <=> root.create-inputs; min-height: 90px; }
         Field { label: "Archive path";
-            LineEdit { text <=> root.create-output; placeholder-text: "/path/to/new-archive"; } }
+            LineEdit { text <=> root.create-output; placeholder-text: "/path/to/new-archive"; }
+            Button { text: "Browse…"; clicked => { root.browse(Picker.output); } } }
         Field { label: "Format";
             ComboBox { model: ["tar.zst  (fast, modern)", "tar.gz  (compatible)", "tar.xz  (smallest)", "tar.bz2", "zip  (Windows friendly)", "tar  (no compression)", "7z  (LZMA2)"]; current-index <=> root.create-format; } }
         Field { label: "Level " + Math.round(root.create-level);
@@ -346,6 +359,11 @@ export component MainWindow inherits Window {
                 clicked => { root.create-confirmed(); root.show-create = false; }
             }
         }
+    }
+
+    if root.picking: Rectangle {
+        background: #00000060;
+        TouchArea { }
     }
 
     // std-widgets (buttons, inputs, combo boxes) follow Palette; keep it in step with our Theme.

@@ -1,3 +1,4 @@
+mod files;
 use crate::cli::format_from_name;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::{BTreeSet, HashSet};
@@ -222,6 +223,7 @@ pub fn run(startup: Startup) -> i32 {
 
 fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
+    files::connect(&ui);
     let sh: Shared = Arc::new(Mutex::new(State::default()));
 
     ui.on_open_requested({

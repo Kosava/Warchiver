@@ -13,7 +13,7 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 
 ## 0.2 — svakodnevni rad
 
-- [ ] Dodati sistemski dijalog za izbor datoteka i prevlačenje više arhiva u prozor.
+- [x] Dodati sistemski dijalog za izbor datoteka i prevlačenje više arhiva u prozor.
 - [x] Dodati pregled i raspakivanje pojedinačnih nešifrovanih RAR arhiva preko libarchive.
 - [ ] Proveriti dodatne metode RAR kompresije, solid arhive i šifrovane arhive.
 - [ ] Dodati podršku za višedelne RAR arhive.
