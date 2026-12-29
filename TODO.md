@@ -19,7 +19,7 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 - [ ] Dodati podršku za višedelne RAR arhive.
 - [x] Omogućiti kreiranje 7z iz grafičkog interfejsa i terminala.
 - [ ] Proveriti razmenu arhiva sa zvaničnim 7-Zip-om.
-- [ ] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
+- [x] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
 - [ ] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
 
 ## Kasnije

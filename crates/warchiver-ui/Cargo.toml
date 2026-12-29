@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 warchiver-core = { path = "../warchiver-core" }
 clap = { version = "4", features = ["derive", "env"] }
+rpassword = "7.5"
 slint = { version = "1.12", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
 
 [build-dependencies]

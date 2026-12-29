@@ -29,7 +29,32 @@ Podrazumevano svaka arhiva u grupi dobija svoj direktorijum. Za zajedničko odre
 
 Za 7z koristi nivo kompresije od 0 do 9. Ako izvor sadrži simboličke veze, pakovanje u 7z se prekida. Za čuvanje veza izaberi TAR ili ZIP.
 
-Obične podele toka poput `.001` i `.part01` razlikuju se od višediskovnog ZIP-a. Kreiranje šifrovanih arhiva još nije podržano.
+Obične podele toka poput `.001` i `.part01` razlikuju se od višediskovnog ZIP-a.
+
+## Šifrovanje lozinkom
+
+Pri kreiranju izaberi ZIP ili 7z i upiši istu lozinku u oba polja. Ako oba ostanu prazna, arhiva se kreira bez šifrovanja.
+
+- **ZIP AES-256** šifruje sadržaj datoteka. Nazivi i struktura direktorijuma ostaju vidljivi.
+- **7z AES-256** šifruje i zaglavlje, pa je lozinka potrebna i za pregled naziva.
+
+U terminalu koristi `--encrypt`. Program traži lozinku dva puta bez prikazivanja unosa.
+
+```sh
+warchiver compress-to privatno.7z primer --encrypt --headless
+warchiver compress-to privatno.zip primer --encrypt --headless
+```
+
+Ako je postavljena promenljiva `WARCHIVER_PASSWORD`, program koristi njenu vrednost bez pitanja. Pri kreiranju je i dalje potreban `--encrypt`. Za proveru i raspakivanje u Bash-u lozinku možeš uneti u privremenoj podljusci.
+
+```bash
+(
+  read -rs -p 'Lozinka: ' WARCHIVER_PASSWORD
+  echo
+  export WARCHIVER_PASSWORD
+  warchiver test privatno.7z && warchiver extract-to izlaz privatno.7z --headless
+)
+```
 
 ## Izgradnja i pokretanje
 

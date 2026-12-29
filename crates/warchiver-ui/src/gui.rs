@@ -173,6 +173,12 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
     }
 }
 
+fn start_test(ui: &MainWindow, sh: &Shared, archive: PathBuf, password: Option<String>) {
+    spawn(ui, sh, "Testing archive…", move |cancel, sink| {
+        verify(&archive, password.as_deref(), &Limits::default(), sink, cancel).map(Outcome::Tested)
+    });
+}
+
 fn start_open(ui: &MainWindow, sh: &Shared, path: PathBuf) {
     let pw = {
         let mut st = lock(sh);
@@ -231,13 +237,15 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
         let (w, sh) = (ui.as_weak(), sh.clone());
         move |pw| {
             if let Some(ui) = w.upgrade() {
-                let path = {
-                    let mut st = lock(&sh);
+                ui.set_password_input(SharedString::new());
+                let mut st = lock(&sh);
+                if let Some(p) = st.pending_open.clone() {
                     st.password = Some(pw.to_string());
-                    st.pending_open.clone()
-                };
-                if let Some(p) = path {
+                    drop(st);
                     start_open(&ui, &sh, p);
+                } else if let Some(archive) = st.archive.clone() {
+                    drop(st);
+                    start_test(&ui, &sh, archive, Some(pw.to_string()));
                 }
             }
         }
@@ -371,6 +379,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
             let st = lock(&sh);
             let Some(a) = &st.archive else { return };
             let dir = a.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into());
+            ui.set_extract_password(SharedString::new());
             ui.set_extract_dest(dir.into());
             ui.set_extract_selected_only(!st.selected.is_empty());
             ui.set_show_extract(true);
@@ -418,14 +427,17 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
         let (w, sh) = (ui.as_weak(), sh.clone());
         move || {
             let Some(ui) = w.upgrade() else { return };
-            let (archive, pw) = {
-                let st = lock(&sh);
-                let Some(a) = st.archive.clone() else { return };
-                (a, st.password.clone())
-            };
-            spawn(&ui, &sh, "Testing archive…", move |cancel, sink| {
-                verify(&archive, pw.as_deref(), &Limits::default(), sink, cancel).map(Outcome::Tested)
-            });
+            let mut st = lock(&sh);
+            let Some(archive) = st.archive.clone() else { return };
+            st.pending_open = None;
+            if st.entries.iter().any(|e| e.encrypted) {
+                ui.set_password_input(SharedString::new());
+                ui.set_show_password(true);
+                return;
+            }
+            let pw = st.password.clone();
+            drop(st);
+            start_test(&ui, &sh, archive, pw);
         }
     });
     ui.on_create_requested({
@@ -454,7 +466,9 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
             if format_from_name(&out) != Some(fmt) {
                 out.push_str(ext);
             }
+            let password = ui.get_create_password();
             let opts = CreateOptions {
+                password: (!password.is_empty()).then(|| password.to_string()),
                 format: fmt,
                 level: Some(ui.get_create_level().round() as u32),
                 include_hidden: ui.get_create_hidden(),

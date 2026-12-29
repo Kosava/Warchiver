@@ -414,3 +414,47 @@ fn rar_read_verify_extract_and_reject_traversal() {
     assert!(matches!(run(&arc, &d.path().join("out"), &plain()), Err(Error::UnsafePath { .. })));
     assert!(!d.path().join("outside.txt").exists());
 }
+
+#[test]
+fn encrypted_zip_and_7z_roundtrip() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("private");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("čaj.txt"), b"tea").unwrap();
+    fs::write(src.join("empty"), b"").unwrap();
+    let pw = "test šifra 123";
+    let token = CancelToken::new();
+    for fmt in [ArchiveFormat::Zip, ArchiveFormat::SevenZ] {
+        let arc = d.path().join(format!("protected.{}", fmt.extension()));
+        let opts = CreateOptions { format: fmt, password: Some(pw.into()), level: Some(1), ..Default::default() };
+        create(&arc, std::slice::from_ref(&src), &opts, &NullSink, &token).unwrap();
+        let names = list(&arc, &ListOptions::default(), &token);
+        if fmt == ArchiveFormat::SevenZ {
+            assert!(matches!(names, Err(Error::Password)));
+        } else {
+            let entries = names.unwrap();
+            assert_eq!(entries.iter().filter(|e| e.encrypted).count(), 2);
+        }
+        for password in [None, Some("wrong")] {
+            assert!(verify(&arc, password, &Limits::default(), &NullSink, &token).is_err());
+        }
+        verify(&arc, Some(pw), &Limits::default(), &NullSink, &token).unwrap();
+        let out = d.path().join(fmt.extension());
+        run(&arc, &out, &ExtractOptions { password: Some(pw.into()), ..plain() }).unwrap();
+        assert_eq!(fs::read(out.join("private/čaj.txt")).unwrap(), b"tea");
+        assert_eq!(fs::read(out.join("private/empty")).unwrap(), b"");
+    }
+}
+
+#[test]
+fn invalid_encryption_options_never_write_plaintext() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("file");
+    fs::write(&src, b"data").unwrap();
+    let arc = d.path().join("output");
+    for (format, password) in [(ArchiveFormat::Tar, "pw"), (ArchiveFormat::Zip, ""), (ArchiveFormat::SevenZ, "")] {
+        let opts = CreateOptions { format, password: Some(password.into()), ..Default::default() };
+        assert!(create(&arc, std::slice::from_ref(&src), &opts, &NullSink, &CancelToken::new()).is_err());
+        assert!(!arc.exists());
+    }
+}

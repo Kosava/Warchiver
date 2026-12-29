@@ -70,6 +70,9 @@ enum Cmd {
         level: Option<u32>,
         #[arg(long)]
         no_hidden: bool,
+        /// Encrypt ZIP or 7z with AES-256 (prompt or WARCHIVER_PASSWORD)
+        #[arg(long)]
+        encrypt: bool,
         #[arg(long)]
         headless: bool,
     },
@@ -176,12 +179,30 @@ pub fn run() -> i32 {
                 let opts = extract_opts(&args);
                 if args.headless { run_jobs_headless(jobs, opts) } else { gui::run(Startup::Extract(jobs, Box::new(opts))) }
             }
-            Some(Cmd::CompressTo { archive, paths, format, level, no_hidden, headless }) => {
+            Some(Cmd::CompressTo { archive, paths, format, level, no_hidden, encrypt, headless }) => {
                 let fmt = match format.as_deref() {
                     Some(f) => format_from_flag(f).ok_or_else(|| Error::InvalidInput(format!("unknown format {f:?}")))?,
                     None => format_from_name(&archive.to_string_lossy()).unwrap_or(ArchiveFormat::TarZst),
                 };
-                let opts = CreateOptions { format: fmt, level, include_hidden: !no_hidden, ..CreateOptions::default() };
+                let password = if encrypt {
+                    if !matches!(fmt, ArchiveFormat::Zip | ArchiveFormat::SevenZ) {
+                        return Err(Error::Unsupported("encryption requires ZIP or 7z".into()));
+                    }
+                    Some(match std::env::var("WARCHIVER_PASSWORD") {
+                        Ok(pw) => pw,
+                        Err(std::env::VarError::NotUnicode(_)) => return Err(Error::InvalidInput("password must be UTF-8".into())),
+                        Err(std::env::VarError::NotPresent) => {
+                            let prompt = |label| rpassword::prompt_password(label)
+                                .map_err(|e| Error::io("read password from terminal", e));
+                            let pw = prompt("Password: ")?;
+                            if pw != prompt("Confirm password: ")? {
+                                return Err(Error::InvalidInput("passwords do not match".into()));
+                            }
+                            pw
+                        }
+                    })
+                } else { None };
+                let opts = CreateOptions { format: fmt, level, password, include_hidden: !no_hidden, ..CreateOptions::default() };
                 if headless {
                     let s = create(&archive, &paths, &opts, &TermSink, &CancelToken::new())?;
                     eprintln!();
@@ -192,7 +213,8 @@ pub fn run() -> i32 {
                 }
             }
             Some(Cmd::List { path }) => {
-                for e in list(&path, &ListOptions::default(), &CancelToken::new())? {
+                let opts = ListOptions { password: std::env::var("WARCHIVER_PASSWORD").ok(), ..Default::default() };
+                for e in list(&path, &opts, &CancelToken::new())? {
                     println!("{:>12}  {}  {}{}", e.size.map(|s| s.to_string()).unwrap_or_else(|| "?".into()),
                         e.modified.map(warchiver_core::util::format_unix).unwrap_or_else(|| "-".repeat(16)),
                         e.path, if warchiver_core::safety::is_path_safe(&e.path) { "" } else { "   [UNSAFE PATH]" });

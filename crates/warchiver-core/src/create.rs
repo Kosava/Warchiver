@@ -1,4 +1,4 @@
-//! Archive creation: zip and tar.{none,gz,bz2,xz,zst}. Written to a random temp
+//! Archive creation: 7z, zip and tar.{none,gz,bz2,xz,zst}. Written to a random temp
 //! file next to the target and renamed into place only on success (atomic).
 
 use crate::entry::EntryKind;
@@ -175,14 +175,23 @@ fn write_tar<W: Write>(w: W, items: &[Item], st: &mut State) -> Result<W> {
     b.into_inner().map_err(|e| Error::io("finish tar", e))
 }
 
-fn write_7z(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State) -> Result<()> {
+fn write_7z(file: &mut File, items: &[Item], level: Option<u32>, password: Option<&str>, st: &mut State) -> Result<()> {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
 
     if let Some(link) = items.iter().find(|it| matches!(it.kind, EntryKind::Symlink)) {
         return Err(Error::Unsupported(format!("7z cannot store symlink {} here. Use TAR or ZIP.", link.rel)));
     }
     let mut writer = ArchiveWriter::new(file)?;
-    writer.set_content_methods(vec![Lzma2Options::from_level(level.unwrap_or(6).min(9)).into()]);
+    let methods = || {
+        let mut methods = Vec::new();
+        if let Some(pw) = password {
+            use sevenz_rust2::{Password, encoder_options::AesEncoderOptions};
+            methods.push(AesEncoderOptions::new(Password::from(pw)).into());
+        }
+        methods.push(Lzma2Options::from_level(level.unwrap_or(6).min(9)).into());
+        methods
+    };
+    writer.set_encrypt_header(password.is_some());
     for it in items {
         st.cancel.check()?;
         st.progress.current = it.rel.clone();
@@ -197,17 +206,22 @@ fn write_7z(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State)
             let inner = File::open(&it.abs).ctx(|| format!("open {}", it.abs.display()))?;
             Some(ProgressRead { inner, st: &mut *st })
         };
+        // Generate independent salt and IV for each stream and the header.
+        if reader.is_some() {
+            writer.set_content_methods(methods());
+        }
         let result = writer.push_archive_entry(entry, reader);
         st.cancel.check()?;
         result?;
         st.progress.files_done += 1;
         st.emit(false);
     }
+    writer.set_content_methods(methods());
     writer.finish().ctx(|| "finish 7z".into())?;
     Ok(())
 }
 
-fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State) -> Result<()> {
+fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, password: Option<&str>, st: &mut State) -> Result<()> {
     use zip::write::SimpleFileOptions;
     let mut zw = zip::ZipWriter::new(file);
     for it in items {
@@ -222,6 +236,11 @@ fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State
             .large_file(it.size >= 0xF000_0000);
         if let Ok(dt) = zip::DateTime::from_date_and_time(y as u16, mo as u8, d as u8, (secs / 3600) as u8, (secs % 3600 / 60) as u8, (secs % 60) as u8) {
             o = o.last_modified_time(dt);
+        }
+        if it.kind != EntryKind::Dir {
+            if let Some(pw) = password {
+                o = o.with_aes_encryption(zip::AesMode::Aes256, pw);
+            }
         }
         match it.kind {
             EntryKind::Dir => zw.add_directory(format!("{}/", it.rel), o)?,
@@ -251,11 +270,13 @@ pub fn create(
     if !matches!(opts.format, F::SevenZ | F::Zip | F::Tar | F::TarGz | F::TarBz2 | F::TarXz | F::TarZst) {
         return Err(Error::Unsupported(format!("creating {} archives is not implemented yet", opts.format.label())));
     }
-    if opts.password.is_some() {
-        return Err(Error::Unsupported(format!(
-            "password protection is not available for {} yet (zip AES / 7z are planned)",
-            opts.format.label()
-        )));
+    if let Some(pw) = &opts.password {
+        if pw.is_empty() {
+            return Err(Error::InvalidInput("password cannot be empty".into()));
+        }
+        if !matches!(opts.format, F::Zip | F::SevenZ) {
+            return Err(Error::Unsupported("encryption requires ZIP or 7z".into()));
+        }
     }
     if inputs.is_empty() {
         return Err(Error::InvalidInput("nothing to add".into()));
@@ -282,6 +303,9 @@ pub fn create(
         }
         collect(inp, name, opts, &skip, &mut items, 0)?;
     }
+    if opts.password.is_some() && !items.iter().any(|i| i.kind == EntryKind::File) {
+        return Err(Error::InvalidInput("encryption requires at least one regular file".into()));
+    }
     let total: u64 = items.iter().filter(|i| i.kind == EntryKind::File).map(|i| i.size).sum();
     let mut st = State {
         sink,
@@ -301,8 +325,8 @@ pub fn create(
     {
         let f = tmp.as_file_mut();
         match opts.format {
-            F::SevenZ => write_7z(f, &items, lvl, &mut st)?,
-            F::Zip => write_zip(f, &items, lvl, &mut st)?,
+            F::SevenZ => write_7z(f, &items, lvl, opts.password.as_deref(), &mut st)?,
+            F::Zip => write_zip(f, &items, lvl, opts.password.as_deref(), &mut st)?,
             F::Tar => {
                 write_tar(&mut *f, &items, &mut st)?;
             }

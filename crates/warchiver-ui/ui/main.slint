@@ -96,6 +96,12 @@ export component MainWindow inherits Window {
     in-out property <bool> extract-selected-only: false;
     in-out property <string> extract-password;
     in-out property <bool> show-create;
+    in-out property <string> create-password;
+    in-out property <string> create-repeat;
+    property <bool> can-encrypt: create-format == 4 || create-format == 6;
+    changed show-create => {
+        if (!show-create) { create-password = ""; create-repeat = ""; }
+    }
     in-out property <string> create-inputs;
     in-out property <string> create-output;
     in-out property <int> create-format: 0;
@@ -319,14 +325,26 @@ export component MainWindow inherits Window {
             ComboBox { model: ["tar.zst  (fast, modern)", "tar.gz  (compatible)", "tar.xz  (smallest)", "tar.bz2", "zip  (Windows friendly)", "tar  (no compression)", "7z  (LZMA2)"]; current-index <=> root.create-format; } }
         Field { label: "Level " + Math.round(root.create-level);
             Slider { minimum: 1; maximum: 9; value <=> root.create-level; } }
-        Field { label: "Password";
-            LineEdit { enabled: false; placeholder-text: "not available yet (zip AES / 7z planned)"; } }
+        if root.can-encrypt || root.create-password != "" || root.create-repeat != "": Field {
+            label: "AES-256";
+            LineEdit { text <=> root.create-password; input-type: InputType.password; placeholder-text: "Password (optional)"; }
+            LineEdit { text <=> root.create-repeat; input-type: InputType.password; placeholder-text: "Confirm password"; }
+        }
+        if root.create-password != "" || root.create-repeat != "": Text {
+            color: Theme.fg;
+            text: !root.can-encrypt ? "Choose ZIP or 7z, or clear both passwords."
+                : root.create-password != root.create-repeat ? "Passwords do not match."
+                : root.create-format == 4 ? "ZIP file names remain visible." : "7z also encrypts file names.";
+        }
         CheckBox { text: "Include hidden files"; checked <=> root.create-hidden; }
         CheckBox { text: "Store symlinks (never followed)"; checked <=> root.create-symlinks; }
         HorizontalLayout {
             alignment: end; spacing: 8px;
             Button { text: "Cancel"; clicked => { root.show-create = false; } }
-            Button { text: "Create"; primary: true; clicked => { root.show-create = false; root.create-confirmed(); } }
+            Button { text: "Create"; primary: true;
+                enabled: root.create-password == root.create-repeat && (root.can-encrypt || root.create-password == "");
+                clicked => { root.create-confirmed(); root.show-create = false; }
+            }
         }
     }
 

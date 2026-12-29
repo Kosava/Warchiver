@@ -7,10 +7,10 @@ Sav kod koji dodiruje **nepoverljive bajtove** nalazi se u `warchiver-core`; UI 
 
 | Crate | Čemu služi | Zašto baš on |
 |---|---|---|
-| `zip` 9 | ZIP čitanje/pisanje | Jedini zreo čist-Rust ZIP; podržava ZipCrypto/AES čitanje. `default-features=false` + `deflate` drži build mali |
+| `zip` 9 | ZIP čitanje/pisanje | `deflate` i `aes-crypto` za ZIP sa AES-256. Nazivi su javni. |
 | `tar` | TAR čitanje/pisanje | Ne koristimo `unpack()` — svaki član ručno prolazi kroz naš sandbox |
 | `flate2`, `bzip2`, `xz2`, `zstd` | gz / bz2 / xz / zst dekoderi | Standardni, održavani. `xz` ima memorijski limit (1 GiB), `zstd` ograničava prozor na 128 MiB (zaštita od memory-bomb) |
-| `sevenz-rust2` | 7z čitanje i pisanje (LZMA2) | Čist Rust, bez C koda; enkripcija AES-256 |
+| `sevenz-rust2` | 7z čitanje i pisanje (LZMA2) | AES-256 za podatke i zaglavlje sa zasebnim parametrima za svaki tok |
 | `tempfile` | Nasumična imena + O_EXCL privremenih fajlova | Nema predvidivih `/tmp` imena, auto-brisanje na grešku/otkazivanje |
 | `thiserror` | Tipizirane greške u core-u | UI razlikuje `Password`, `Cancelled`, `MissingPart`, `LimitExceeded`… |
 | `slint` + `slint-build` | GUI | Lagan, bez WebView-a; software/femtovg renderer, rad na X11 i Wayland-u |
@@ -83,5 +83,5 @@ Prečice: `Ctrl+O` otvori · `Ctrl+N` nova · `Ctrl+E` raspakuj · `Ctrl+T` test
 ## 5. Fazni plan
 
 1. **MVP (gotovo u ovom repou):** listanje/ekstrakcija/test zip, tar.\*, 7z, gz/bz2/xz/zst; kreiranje zip, 7z i tar.\*; multipart (`.001`, `.partNN`); batch; sigurnosni sloj + testovi; Slint UI + CLI.
-2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), višedelni RAR, lozinka pri kreiranju (zip AES / 7z), dodavanje/brisanje stavki u postojećoj arhivi (rewrite u temp + rename), `max_nested_depth` + opcija „raspakuj ugnežđene", native file picker (opcioni `rfd`), drag&drop.
+2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), višedelni RAR, dodavanje/brisanje stavki u postojećoj arhivi (rewrite u temp + rename), `max_nested_depth` + opcija „raspakuj ugnežđene", native file picker (opcioni `rfd`), drag&drop.
 3. **Integracija i doterivanje:** single-instance preko Unix socketa ili D-Bus-a (`zbus`) tako da FM šalje poslove u već otvoren prozor; `.desktop` + MIME + kontekst-meni akcije; `openat2`/`cap-std` ojačanje; kolone sortiranja; lokalizacija (sr/en); fuzzing (`cargo-fuzz`) nad `walk()`.

@@ -3,7 +3,7 @@
 //!   warchiver open <archive>
 //!   warchiver extract-here [--single-folder] <archives...>
 //!   warchiver extract-to <dest> <archives...>
-//!   warchiver compress-to <archive> <paths...> [--format zst|gz|xz|bz2|zip|7z|tar]
+//!   warchiver compress-to <archive> <paths...> [--encrypt] [--format zst|gz|xz|bz2|zip|7z|tar]
 //!   warchiver list|test <archive>                (headless helpers)
 //!
 //! `--headless` runs jobs in the terminal without opening a window.
