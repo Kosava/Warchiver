@@ -59,14 +59,15 @@ component Modal inherits Rectangle {
 component Field inherits HorizontalLayout {
     in property <string> label;
     spacing: 10px;
-    Text { text: root.label; width: 120px; color: Theme.dim; vertical-alignment: center; }
+    Text { text: root.label; width: 138px; color: Theme.dim; vertical-alignment: center; }
     @children
 }
 
 export component MainWindow inherits Window {
+    icon: @image-url("icons/warchiver.svg");
     title: "Warchiver" + (root.archive-title == "" ? "" : " — " + root.archive-title);
     min-width: 640px;
-    min-height: 420px;
+    min-height: 510px;
     preferred-width: 980px;
     preferred-height: 640px;
     background: Theme.bg;
@@ -74,7 +75,7 @@ export component MainWindow inherits Window {
     // ---- state shown by the UI --------------------------------------------------
     in-out property <[RowData]> rows;
     in-out property <string> archive-title;
-    in-out property <string> status: "Ready — open an archive (Ctrl+O) or create one (Ctrl+N)";
+    in-out property <string> status;
     in-out property <string> current-file;
     in-out property <string> speed;
     in-out property <float> progress: 0;     // < 0 = indeterminate
@@ -128,22 +129,27 @@ export component MainWindow inherits Window {
     callback row-activated(int);
     callback nav(int, bool);                 // delta, shift
     callback select-all();
-    callback theme-toggled();
+    in-out property <bool> show-settings;
+    in-out property <bool> serbian;
+    in-out property <bool> compact;
+    callback save-settings(bool, bool, bool);
 
     function close-dialogs() {
-        show-open = false; show-password = false; show-extract = false; show-create = false;
+        show-open = false; show-password = false; show-extract = false; show-create = false; show-settings = false;
     }
 
     fs := FocusScope {
         key-pressed(e) => {
             if (root.picking) { return accept; }
             if (e.text == Key.Escape) {
-                if (root.show-open || root.show-password || root.show-extract || root.show-create) { root.close-dialogs(); }
+                if (root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { root.close-dialogs(); }
                 else if (root.busy) { root.cancel-requested(); }
                 else { root.error-text = ""; }
                 return accept;
             }
-            if (root.show-open || root.show-password || root.show-extract || root.show-create) { return reject; }
+            if (root.show-settings || root.show-open || root.show-password || root.show-extract || root.show-create) { return reject; }
+            if (root.busy) { return reject; }
+            if (e.modifiers.control && e.text == ",") { root.show-settings = true; return accept; }
             if (e.modifiers.control && e.text == "o") { root.show-open = true; return accept; }
             if (e.modifiers.control && e.text == "n") { root.create-requested(); return accept; }
             if (e.modifiers.control && e.text == "e") { root.extract-requested(); return accept; }
@@ -163,23 +169,35 @@ export component MainWindow inherits Window {
             // ---- toolbar -----------------------------------------------------------
             Rectangle {
                 background: Theme.bar;
-                height: 46px;
+                height: 58px;
                 HorizontalLayout {
-                    padding: 7px; spacing: 6px;
-                    Button { text: "Open"; enabled: !root.busy; clicked => { root.show-open = true; } }
-                    Button { text: "New archive"; enabled: !root.busy; clicked => { root.create-requested(); } }
-                    Button { text: "Extract"; primary: true; enabled: !root.busy && root.archive-title != ""; clicked => { root.extract-requested(); } }
-                    Button { text: "Test"; enabled: !root.busy && root.archive-title != ""; clicked => { root.test-requested(); } }
-                    Button { text: "Add files"; enabled: !root.busy; clicked => { root.create-requested(); root.browse(Picker.files); } }
-                    Button { text: root.flat-view ? "Tree view" : "Flat view"; clicked => { root.view-toggled(); } }
+                    x: 0px; width: parent.width; height: parent.height;
+                    padding: 10px; spacing: 7px;
+                    Image { source: @image-url("icons/warchiver.svg"); width: 36px; image-fit: contain; }
+                    Button { icon: @image-url("icons/open.svg"); text: @tr("Open"); enabled: !root.busy; clicked => { root.show-open = true; } }
+                    Button { icon: @image-url("icons/new.svg"); text: @tr("New archive"); enabled: !root.busy; clicked => { root.create-requested(); } }
+                    Button { icon: @image-url("icons/extract.svg"); text: @tr("Extract"); primary: true; enabled: !root.busy && root.archive-title != ""; clicked => { root.extract-requested(); } }
+                    Button { icon: @image-url("icons/check.svg"); text: @tr("Test"); enabled: !root.busy && root.archive-title != ""; clicked => { root.test-requested(); } }
+                    if root.width >= 800px: Button { text: @tr("Add files"); enabled: !root.busy; clicked => { root.create-requested(); root.browse(Picker.files); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { icon: @image-url("icons/settings.svg"); text: @tr("Settings"); enabled: !root.busy; clicked => { root.show-settings = true; } }
+                }
+            }
+            Rectangle {
+                height: 48px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px; spacing: 10px;
+                    Text { text: root.archive-title == "" ? "Warchiver" : root.archive-title; color: Theme.fg; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 2; }
+                    Button { text: root.flat-view ? @tr("Tree view") : @tr("Flat view"); clicked => { root.view-toggled(); } }
                     filter := LineEdit {
-                        placeholder-text: "Filter (Ctrl+F)";
+                        placeholder-text: @tr("Filter (Ctrl+F)");
                         horizontal-stretch: 1;
                         min-width: 120px;
                         text <=> root.filter-text;
                         edited(t) => { root.filter-edited(t); }
                     }
-                    Button { text: root.dark ? "Light" : "Dark"; clicked => { root.theme-toggled(); } }
+
                 }
             }
 
@@ -190,18 +208,18 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 8px; spacing: 8px;
                     Text { text: root.error-text; color: Theme.danger; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
-                    Button { text: "Dismiss"; clicked => { root.error-text = ""; } }
+                    Button { text: @tr("Dismiss"); clicked => { root.error-text = ""; } }
                 }
             }
 
             // ---- column header ------------------------------------------------------
             Rectangle {
-                height: 26px; background: Theme.panel;
+                height: 32px; background: Theme.bar;
                 HorizontalLayout {
-                    padding-left: 28px; padding-right: 14px; spacing: 6px;
-                    Text { text: "Name"; color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; }
-                    Text { text: "Size"; color: Theme.dim; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
-                    Text { text: "Modified (UTC)"; color: Theme.dim; width: 130px; vertical-alignment: center; }
+                    padding-left: 58px; padding-right: 14px; spacing: 12px;
+                    Text { text: @tr("Name"); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; }
+                    Text { text: @tr("Size"); color: Theme.dim; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: @tr("Modified (UTC)"); color: Theme.dim; width: 152px; vertical-alignment: center; }
                 }
             }
 
@@ -209,27 +227,30 @@ export component MainWindow inherits Window {
             Rectangle {
                 background: Theme.panel;
                 vertical-stretch: 1;
-                if root.rows.length == 0: Text {
-                    text: root.archive-title == "" ? "Drop an archive to open it, or drop files and folders to pack them" : "Nothing to show";
-                    color: Theme.dim; horizontal-alignment: center; vertical-alignment: center;
+                if root.rows.length == 0 && !root.busy: VerticalLayout {
+                    alignment: center; spacing: 12px;
+                    Image { source: @image-url("icons/warchiver.svg"); height: 68px; image-fit: contain; }
+                    Text { text: root.archive-title == "" ? @tr("Open or create an archive") : @tr("Nothing to show"); font-size: 20px; font-weight: 700; color: Theme.fg; horizontal-alignment: center; }
+                    Text { text: root.archive-title == "" ? @tr("Drop an archive here, or add files and folders to pack them.") : @tr("Try a different filter."); color: Theme.dim; horizontal-alignment: center; }
                 }
                 ListView {
                     for row[i] in root.rows: Rectangle {
-                        height: 26px;
-                        background: row.selected ? Theme.sel : (ta.has-hover ? Theme.hover : transparent);
+                        height: root.compact ? 26px : 38px;
+                        background: row.selected ? Theme.sel : (ta.has-hover ? Theme.hover : (mod(i, 2) == 0 ? Theme.panel : Theme.bg.with-alpha(0.46)));
                         border-width: row.cursor ? 1px : 0px;
                         border-color: Theme.accent;
                         HorizontalLayout {
-                            padding-left: 8px + row.depth * 16px; padding-right: 8px; spacing: 6px;
+                            padding-left: 2px + min(row.depth * 16px, root.width / 4); padding-right: 14px; spacing: 12px;
                             Text { text: row.is-dir ? (row.expanded ? "▾" : "▸") : ""; width: 14px; color: Theme.accent; vertical-alignment: center; }
+                            Image { source: row.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/file.svg"); width: 18px; image-fit: contain; }
                             Text {
-                                text: (row.suspicious ? "⚠ " : "") + row.name;
+                                text: (row.suspicious ? "⚠ " : "") + ((root.flat-view || root.filter-text != "") ? row.path : row.name);
                                 color: row.suspicious ? Theme.warn : Theme.fg;
                                 font-weight: row.is-dir ? 700 : 400;
                                 overflow: elide; vertical-alignment: center; horizontal-stretch: 1;
                             }
                             Text { text: row.size; color: Theme.dim; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
-                            Text { text: row.modified; color: Theme.dim; width: 130px; vertical-alignment: center; }
+                            Text { text: row.modified; color: Theme.dim; width: 152px; vertical-alignment: center; }
                         }
                         ta := TouchArea {
                             pointer-event(ev) => {
@@ -250,17 +271,17 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 8px; spacing: 10px;
                     Text {
-                        text: root.busy && root.current-file != "" ? root.current-file : root.status;
+                        text: root.busy && root.current-file != "" ? root.current-file : (root.status == "" ? @tr("Open (Ctrl+O)    New archive (Ctrl+N)    Settings (Ctrl+,)") : root.status);
                         color: Theme.fg; overflow: elide; vertical-alignment: center; horizontal-stretch: 1;
                     }
-                    if root.selection-count > 0: Text { text: root.selection-count + " selected"; color: Theme.dim; vertical-alignment: center; }
+                    if root.selection-count > 0: Text { text: @tr("Selected: ") + root.selection-count; color: Theme.dim; vertical-alignment: center; }
                     if root.busy: Text { text: root.speed; color: Theme.dim; vertical-alignment: center; }
                     if root.busy: ProgressIndicator {
                         width: 170px;
                         progress: root.progress < 0 ? 0 : root.progress;
                         indeterminate: root.progress < 0;
                     }
-                    if root.busy: Button { text: "Cancel"; clicked => { root.cancel-requested(); } }
+                    if root.busy: Button { text: @tr("Cancel"); clicked => { root.cancel-requested(); } }
                 }
             }
         }
@@ -268,96 +289,118 @@ export component MainWindow inherits Window {
 
     // ================================ dialogs ====================================
     if root.show-open: Modal {
-        width: root.width; height: root.height; title: "Open archive";
+        width: root.width; height: root.height; title: @tr("Open archive");
         close => { root.show-open = false; }
-        Text { text: "Path of an archive (any volume of a multipart set works)"; color: Theme.dim; wrap: word-wrap; }
+        Text { text: @tr("Path of an archive (any volume of a multipart set works)"); color: Theme.dim; wrap: word-wrap; }
         open-edit := LineEdit {
-            text <=> root.open-path; placeholder-text: "/path/to/archive.tar.zst";
+            text <=> root.open-path; placeholder-text: @tr("/path/to/archive.tar.zst");
             accepted(t) => { root.show-open = false; root.open-requested(t); }
             init => { self.focus(); }
         }
         HorizontalLayout {
             alignment: end; spacing: 8px;
-            Button { text: "Browse…"; clicked => { root.browse(Picker.archive); } }
-            Button { text: "Cancel"; clicked => { root.show-open = false; } }
-            Button { text: "Open"; primary: true; clicked => { root.show-open = false; root.open-requested(root.open-path); } }
+            Button { text: @tr("Browse…"); clicked => { root.browse(Picker.archive); } }
+            Button { text: @tr("Cancel"); clicked => { root.show-open = false; } }
+            Button { text: @tr("Open"); primary: true; clicked => { root.show-open = false; root.open-requested(root.open-path); } }
         }
     }
 
     if root.show-password: Modal {
-        width: root.width; height: root.height; title: "Password required";
+        width: root.width; height: root.height; title: @tr("Password required");
         close => { root.show-password = false; }
         LineEdit {
-            text <=> root.password-input; input-type: InputType.password; placeholder-text: "Password";
+            text <=> root.password-input; input-type: InputType.password; placeholder-text: @tr("Password");
             accepted(t) => { root.show-password = false; root.password-submitted(t); }
             init => { self.focus(); }
         }
         HorizontalLayout {
             alignment: end; spacing: 8px;
-            Button { text: "Cancel"; clicked => { root.show-password = false; } }
-            Button { text: "OK"; primary: true; clicked => { root.show-password = false; root.password-submitted(root.password-input); } }
+            Button { text: @tr("Cancel"); clicked => { root.show-password = false; } }
+            Button { text: @tr("OK"); primary: true; clicked => { root.show-password = false; root.password-submitted(root.password-input); } }
         }
     }
 
     if root.show-extract: Modal {
-        width: root.width; height: root.height; title: "Extract options";
+        width: root.width; height: root.height; title: @tr("Extract options");
         close => { root.show-extract = false; }
-        Field { label: "Destination";
+        Field { label: @tr("Destination");
             LineEdit { text <=> root.extract-dest; init => { self.focus(); } accepted => { root.show-extract = false; root.extract-confirmed(); } }
-            Button { text: "Browse…"; clicked => { root.browse(Picker.destination); } } }
-        Field { label: "If file exists";
-            ComboBox { model: ["Keep both (rename)", "Overwrite", "Skip", "Stop with error"]; current-index <=> root.extract-overwrite; } }
-        Field { label: "Subfolder";
-            ComboBox { model: ["Smart (only if several top-level items)", "Always create a folder", "Never"]; current-index <=> root.extract-subfolder; } }
-        Field { label: "Password";
-            LineEdit { text <=> root.extract-password; input-type: InputType.password; placeholder-text: "if the archive is encrypted"; } }
-        CheckBox { text: "Selected items only (" + root.selection-count + ")"; enabled: root.selection-count > 0; checked <=> root.extract-selected-only; }
-        CheckBox { text: "Recreate symlinks that stay inside the folder (otherwise skipped)"; checked <=> root.extract-symlinks; }
-        Text { text: "Hostile paths (../, absolute, drive letters), hardlinks, device files and zip bombs are always blocked."; color: Theme.dim; wrap: word-wrap; font-size: 11px; }
+            Button { text: @tr("Browse…"); clicked => { root.browse(Picker.destination); } } }
+        Field { label: @tr("If file exists");
+            ComboBox { model: [@tr("Keep both (rename)"), @tr("Overwrite"), @tr("Skip"), @tr("Stop with error")]; current-index <=> root.extract-overwrite; } }
+        Field { label: @tr("Subfolder");
+            ComboBox { model: [@tr("Smart (only if several top-level items)"), @tr("Always create a folder"), @tr("Never")]; current-index <=> root.extract-subfolder; } }
+        Field { label: @tr("Password");
+            LineEdit { text <=> root.extract-password; input-type: InputType.password; placeholder-text: @tr("if the archive is encrypted"); } }
+        CheckBox { text: @tr("Selected items only (") + root.selection-count + ")"; enabled: root.selection-count > 0; checked <=> root.extract-selected-only; }
+        CheckBox { text: @tr("Recreate symlinks that stay inside the folder (otherwise skipped)"); checked <=> root.extract-symlinks; }
+        Text { text: @tr("Unsafe paths are blocked. Extraction limits apply."); color: Theme.dim; wrap: word-wrap; font-size: 11px; }
         HorizontalLayout {
             alignment: end; spacing: 8px;
-            Button { text: "Cancel"; clicked => { root.show-extract = false; } }
-            Button { text: "Extract"; primary: true; clicked => { root.show-extract = false; root.extract-confirmed(); } }
+            Button { text: @tr("Cancel"); clicked => { root.show-extract = false; } }
+            Button { text: @tr("Extract"); primary: true; clicked => { root.show-extract = false; root.extract-confirmed(); } }
         }
     }
 
     if root.show-create: Modal {
-        width: root.width; height: root.height; title: "Create archive"; card-width: 600px;
+        width: root.width; height: root.height; title: @tr("Create archive"); card-width: 600px;
         close => { root.show-create = false; }
         HorizontalLayout {
             spacing: 6px;
-            Text { text: "Drop here or add paths, one per line"; color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
-            Button { text: "Files…"; clicked => { root.browse(Picker.files); } }
-            Button { text: "Folders…"; clicked => { root.browse(Picker.folders); } }
+            Text { text: @tr("Drop here or add paths, one per line"); color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: @tr("Files…"); clicked => { root.browse(Picker.files); } }
+            Button { text: @tr("Folders…"); clicked => { root.browse(Picker.folders); } }
         }
         TextEdit { text <=> root.create-inputs; min-height: 90px; }
-        Field { label: "Archive path";
-            LineEdit { text <=> root.create-output; placeholder-text: "/path/to/new-archive"; }
-            Button { text: "Browse…"; clicked => { root.browse(Picker.output); } } }
-        Field { label: "Format";
-            ComboBox { model: ["tar.zst  (fast, modern)", "tar.gz  (compatible)", "tar.xz  (smallest)", "tar.bz2", "zip  (Windows friendly)", "tar  (no compression)", "7z  (LZMA2)"]; current-index <=> root.create-format; } }
-        Field { label: "Level " + Math.round(root.create-level);
+        Field { label: @tr("Archive path");
+            LineEdit { text <=> root.create-output; placeholder-text: @tr("/path/to/new-archive"); }
+            Button { text: @tr("Browse…"); clicked => { root.browse(Picker.output); } } }
+        Field { label: @tr("Format");
+            ComboBox { model: [@tr("tar.zst  (fast, modern)"), @tr("tar.gz  (compatible)"), @tr("tar.xz  (smallest)"), "tar.bz2", @tr("zip  (Windows friendly)"), @tr("tar  (no compression)"), "7z  (LZMA2)"]; current-index <=> root.create-format; } }
+        Field { label: @tr("Level ") + Math.round(root.create-level);
             Slider { minimum: 1; maximum: 9; value <=> root.create-level; } }
         if root.can-encrypt || root.create-password != "" || root.create-repeat != "": Field {
             label: "AES-256";
-            LineEdit { text <=> root.create-password; input-type: InputType.password; placeholder-text: "Password (optional)"; }
-            LineEdit { text <=> root.create-repeat; input-type: InputType.password; placeholder-text: "Confirm password"; }
+            LineEdit { text <=> root.create-password; input-type: InputType.password; placeholder-text: @tr("Password (optional)"); }
+            LineEdit { text <=> root.create-repeat; input-type: InputType.password; placeholder-text: @tr("Confirm password"); }
         }
         if root.create-password != "" || root.create-repeat != "": Text {
             color: Theme.fg;
-            text: !root.can-encrypt ? "Choose ZIP or 7z, or clear both passwords."
-                : root.create-password != root.create-repeat ? "Passwords do not match."
-                : root.create-format == 4 ? "ZIP file names remain visible." : "7z also encrypts file names.";
+            text: !root.can-encrypt ? @tr("Choose ZIP or 7z, or clear both passwords.")
+                : root.create-password != root.create-repeat ? @tr("Passwords do not match.")
+                : root.create-format == 4 ? @tr("ZIP file names remain visible.") : @tr("7z also encrypts file names.");
         }
-        CheckBox { text: "Include hidden files"; checked <=> root.create-hidden; }
-        CheckBox { text: "Store symlinks (never followed)"; checked <=> root.create-symlinks; }
+        CheckBox { text: @tr("Include hidden files"); checked <=> root.create-hidden; }
+        CheckBox { text: @tr("Store symlinks (never followed)"); checked <=> root.create-symlinks; }
         HorizontalLayout {
             alignment: end; spacing: 8px;
-            Button { text: "Cancel"; clicked => { root.show-create = false; } }
-            Button { text: "Create"; primary: true;
+            Button { text: @tr("Cancel"); clicked => { root.show-create = false; } }
+            Button { text: @tr("Create"); primary: true;
                 enabled: root.create-password == root.create-repeat && (root.can-encrypt || root.create-password == "");
                 clicked => { root.create-confirmed(); root.show-create = false; }
             }
+        }
+    }
+
+    if root.show-settings: Modal {
+        width: root.width; height: root.height; title: @tr("Settings"); card-width: 460px;
+        close => { root.show-settings = false; }
+        Field { label: @tr("Language");
+            language := ComboBox { model: ["English", "Srpski (latinica)"]; current-index: root.serbian ? 1 : 0; }
+        }
+        Field { label: @tr("Theme");
+            appearance := ComboBox { model: [@tr("Dark"), @tr("Light")]; current-index: root.dark ? 0 : 1; }
+        }
+        Field { label: @tr("File list");
+            density := ComboBox { model: [@tr("Comfortable"), @tr("Compact")]; current-index: root.compact ? 1 : 0; }
+        }
+        HorizontalLayout {
+            alignment: end; spacing: 8px;
+            Button { text: @tr("Cancel"); clicked => { root.show-settings = false; } }
+            Button { text: @tr("Save"); primary: true; clicked => {
+                root.save-settings(language.current-index == 1, appearance.current-index == 0, density.current-index == 1);
+                root.show-settings = false;
+            } }
         }
     }
 

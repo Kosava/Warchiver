@@ -9,29 +9,29 @@ use std::{
     time::Duration,
 };
 
-fn choose(kind: Picker) -> Vec<PathBuf> {
+fn choose(kind: Picker, sr: bool) -> Vec<PathBuf> {
     let dialog = rfd::FileDialog::new();
     match kind {
         Picker::Archive => dialog
-            .set_title("Open archive")
+            .set_title(if sr { "Otvori arhivu" } else { "Open archive" })
             .pick_file()
             .into_iter()
             .collect(),
         Picker::Files => dialog
-            .set_title("Add files")
+            .set_title(if sr { "Dodaj datoteke" } else { "Add files" })
             .pick_files()
             .unwrap_or_default(),
         Picker::Folders => dialog
-            .set_title("Add folders")
+            .set_title(if sr { "Dodaj fascikle" } else { "Add folders" })
             .pick_folders()
             .unwrap_or_default(),
         Picker::Output => dialog
-            .set_title("New archive")
+            .set_title(if sr { "Nova arhiva" } else { "New archive" })
             .save_file()
             .into_iter()
             .collect(),
         Picker::Destination => dialog
-            .set_title("Extract to")
+            .set_title(if sr { "Raspakuj u" } else { "Extract to" })
             .pick_folder()
             .into_iter()
             .collect(),
@@ -114,7 +114,7 @@ fn archive_name(path: &Path) -> bool {
 }
 
 fn dropped(ui: &MainWindow, paths: &[PathBuf]) -> Result<(), &'static str> {
-    if ui.get_busy() || ui.get_picking() || ui.get_show_password() {
+    if ui.get_busy() || ui.get_picking() || ui.get_show_password() || ui.get_show_settings() {
         return Ok(());
     }
     let kind = if ui.get_show_create() {
@@ -145,9 +145,10 @@ pub(super) fn connect(ui: &MainWindow) {
             return;
         }
         ui.set_picking(true);
+        let sr = ui.get_serbian();
         let weak = ui.as_weak();
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(|| choose(kind));
+            let result = std::panic::catch_unwind(|| choose(kind, sr));
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_picking(false);
                 if let Err(msg) = result
@@ -222,6 +223,29 @@ mod tests {
         }
         platform::set_platform(Box::new(Headless)).unwrap();
         let ui = MainWindow::new().unwrap();
+        slint::select_bundled_translation("sr").unwrap();
+        ui.set_serbian(true);
+        ui.window().set_size(slint::PhysicalSize::new(900, 640));
+        ui.show().unwrap();
+        let render = || {
+            slint::platform::update_timers_and_animations();
+            ui.window().take_snapshot().unwrap()
+        };
+        let dark = render();
+        ui.set_show_settings(true);
+        dropped(&ui, &["ignore".into()]).unwrap();
+        assert!(!ui.get_show_create());
+        assert_ne!(render().as_bytes(), dark.as_bytes());
+        ui.set_show_settings(false);
+        ui.set_compact(true);
+        ui.set_dark(false);
+        ui.global::<super::super::Theme>().set_dark(false);
+        ui.window().set_size(slint::PhysicalSize::new(640, 510));
+        let small = render();
+        assert_eq!((small.width(), small.height()), (640, 510));
+        slint::select_bundled_translation("en").unwrap();
+        ui.set_serbian(false);
+        assert_ne!(render().as_bytes(), small.as_bytes());
         ui.set_create_inputs("old".into());
         ui.set_create_output("old.zip".into());
         dropped(&ui, &["first".into(), "second".into()]).unwrap();

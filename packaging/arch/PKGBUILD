@@ -1,7 +1,7 @@
 # Local build from the checkout containing this PKGBUILD.
 pkgname=warchiver
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Rust and Slint archive manager with Dolphin and Thunar actions'
 arch=('x86_64')
 url='https://github.com/Kosava/Warchiver'
@@ -38,8 +38,10 @@ check() {
 package() {
     cd "$srcdir/$pkgname"
     install -Dm755 "${CARGO_TARGET_DIR:-$PWD/target}/release/warchiver" "$pkgdir/usr/bin/warchiver"
+    install -Dm644 crates/warchiver-ui/ui/icons/warchiver.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
     install -Dm755 "$startdir/../thunar/warchiver-thunar" "$pkgdir/usr/bin/warchiver-thunar"
     install -Dm644 "$startdir/../warchiver.desktop" -t "$pkgdir/usr/share/applications"
     install -Dm644 "$startdir"/../dolphin/*.desktop -t "$pkgdir/usr/share/kio/servicemenus"
     install -Dm644 "$startdir/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 "$startdir/../../docs/warchiver.png" "$pkgdir/usr/share/doc/$pkgname/docs/warchiver.png"
 }

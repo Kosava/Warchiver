@@ -8,5 +8,5 @@ Actions=Compress;
 [Desktop Action Compress]
 Name=Compress with Warchiver…
 Name[sr@latin]=Spakuj pomoću Warchivera…
-Icon=package-x-generic
+Icon=warchiver
 Exec=warchiver compress -- %F

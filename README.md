@@ -4,12 +4,20 @@ Warchiver je menadžer arhiva za Linux napisan u Rustu. Ima grafički interfejs 
 
 **0.1.0 · rana razvojna verzija** · [Plan razvoja](TODO.md) · [Arhitektura](docs/ARCHITECTURE.md)
 
+![Warchiver na srpskom sa primerom sadržaja arhive](docs/warchiver.png)
+
+## Podešavanja
+
+Otvori **Settings → Language → Srpski (latinica)** i klikni na **Save**. Prečica za podešavanja je `Ctrl+,`. Pri prvom pokretanju Warchiver bira srpski za sistemski jezik `sr`, a za ostale jezike engleski.
+
+Možeš izabrati svetlu ili tamnu temu i prostran ili kompaktan spisak datoteka. Warchiver pamti ova tri izbora u `$XDG_CONFIG_HOME/warchiver/settings.conf`, podrazumevano `~/.config/warchiver/settings.conf`. Komande u terminalu i detaljne poruke jezgra ostaju na engleskom.
+
 ## Rad u grafičkom interfejsu
 
-- **Open → Browse…** otvara sistemski dijalog za izbor arhive. Možeš i da prevučeš jednu arhivu sa prepoznatljivim nastavkom na glavni prozor.
-- **New archive** nudi izbor datoteka i direktorijuma preko dugmadi **Files…** i **Folders…**. Dugme **Browse…** uz putanju arhive bira gde će biti sačuvana.
-- Prevlačenje više stavki, jednog direktorijuma ili obične datoteke na glavni prozor otvara nov spisak za pakovanje. Dok je dijalog za kreiranje otvoren, prevučene stavke se dodaju spisku, uključujući arhive. Pakovanje počinje tek nakon klika na **Create**.
-- U dijalogu **Extract** izaberi odredište preko **Browse…** ili prevuci jedan direktorijum na dijalog. Za grupno raspakivanje koristi komandu ispod.
+- **Otvori → Izaberi…** otvara sistemski dijalog za izbor arhive. Možeš i da prevučeš jednu arhivu sa prepoznatljivim nastavkom na glavni prozor.
+- **Nova arhiva** nudi izbor datoteka i direktorijuma preko dugmadi **Datoteke…** i **Fascikle…**. Dugme **Izaberi…** uz putanju arhive bira gde će biti sačuvana.
+- Prevlačenje više stavki, jednog direktorijuma ili obične datoteke na glavni prozor otvara nov spisak za pakovanje. Dok je dijalog za kreiranje otvoren, prevučene stavke se dodaju spisku, uključujući arhive. Pakovanje počinje tek nakon klika na **Napravi**.
+- U dijalogu **Raspakuj** izaberi odredište preko **Izaberi…** ili prevuci jedan direktorijum na dijalog. Za grupno raspakivanje koristi komandu ispod.
 
 Na Linuxu sistemski dijalozi koriste XDG Desktop Portal uz odgovarajući dodatak za desktop ili Zenity. Putanje možeš upisati i ručno.
 

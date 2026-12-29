@@ -15,6 +15,7 @@ warchiver-core = { path = "../warchiver-core" }
 clap = { version = "4", features = ["derive", "env"] }
 rpassword = "7.5"
 rfd = "0.18"
+tempfile = "3"
 slint = { version = "1.12", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-software", "renderer-femtovg"] }
 
 [build-dependencies]

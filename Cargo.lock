@@ -4957,6 +4957,7 @@ dependencies = [
  "rpassword",
  "slint",
  "slint-build",
+ "tempfile",
  "warchiver-core",
 ]
 

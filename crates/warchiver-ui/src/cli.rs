@@ -189,7 +189,7 @@ pub fn run() -> i32 {
                 if args.headless { run_jobs_headless(jobs, opts) } else { gui::run(Startup::Extract(jobs, Box::new(opts))) }
             }
             Some(Cmd::ExtractChoose { paths }) => {
-                let Some(dest) = rfd::FileDialog::new().set_title("Extract archives to").pick_folder() else {
+                let Some(dest) = rfd::FileDialog::new().set_title(gui::settings::extract_title()).pick_folder() else {
                     return Ok(0);
                 };
                 let jobs = batch::plan(&paths, &dest, BatchMode::SeparateFolders)?;

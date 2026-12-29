@@ -1,4 +1,5 @@
 mod files;
+pub(crate) mod settings;
 use crate::cli::format_from_name;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::{BTreeSet, HashSet};
@@ -122,7 +123,8 @@ where
     });
 }
 
-fn summary_text(s: &ExtractSummary) -> String {
+fn summary_text(s: &ExtractSummary, sr: bool) -> String {
+    if sr { return format!("Raspakovano datoteka: {} ({}) — {}", s.files, human_size(s.bytes), s.dest.display()); }
     format!("Extracted {} files ({}) to {}", s.files, human_size(s.bytes), s.dest.display())
 }
 
@@ -131,14 +133,15 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
     ui.set_progress(0.0);
     let mut st = lock(sh);
     st.cancel = None;
+    let sr = ui.get_serbian();
     match res {
         Ok(Outcome::Listed { archive, entries, volumes }) => {
             let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            ui.set_archive_title(if volumes > 1 { format!("{name} ({volumes} volumes)") } else { name }.into());
-            ui.set_status(format!("{} entries", entries.len()).into());
+            ui.set_archive_title(if volumes > 1 { if sr { format!("{name} (delova: {volumes})") } else { format!("{name} ({volumes} volumes)") } } else { name }.into());
+            ui.set_status((if sr { format!("Broj stavki: {}", entries.len()) } else { format!("{} entries", entries.len()) }).into());
             let hostile = entries.iter().filter(|e| !warchiver_core::safety::is_path_safe(&e.path)).count();
             if hostile > 0 {
-                ui.set_error_text(format!("⚠ {hostile} entries have unsafe paths (../, absolute, drive letters). They will be blocked on extraction.").into());
+                ui.set_error_text((if sr { format!("Broj stavki sa nebezbednim putanjama: {hostile}. Njihovo raspakivanje je blokirano.") } else { format!("⚠ {hostile} entries have unsafe paths (../, absolute, drive letters). They will be blocked on extraction.") }).into());
             }
             st.pending_open = None;
             st.archive = Some(archive);
@@ -148,35 +151,35 @@ fn finish(ui: &MainWindow, sh: &Shared, res: Result<Outcome, Error>) {
             rebuild(ui, &mut st);
         }
         Ok(Outcome::Extracted(s)) => {
-            ui.set_status(summary_text(&s).into());
+            ui.set_status(summary_text(&s, sr).into());
             if let Some(first) = s.skipped.first() {
-                ui.set_error_text(format!("{} entries skipped, e.g. {:?}: {}", s.skipped.len(), first.entry, first.reason).into());
+                ui.set_error_text((if sr { format!("Preskočeno stavki: {} — {:?} ({})", s.skipped.len(), first.entry, first.reason) } else { format!("{} entries skipped, e.g. {:?}: {}", s.skipped.len(), first.entry, first.reason) }).into());
             }
         }
         Ok(Outcome::Batch(results)) => {
             let ok = results.iter().filter(|(_, r)| r.is_ok()).count();
-            ui.set_status(format!("{ok} of {} archives extracted", results.len()).into());
+            ui.set_status((if sr { format!("Raspakovano arhiva: {ok} od {}", results.len()) } else { format!("{ok} of {} archives extracted", results.len()) }).into());
             if let Some((j, Err(e))) = results.iter().find(|(_, r)| r.is_err()) {
                 ui.set_error_text(format!("{}: {e}", j.archive.display()).into());
             }
         }
-        Ok(Outcome::Tested(s)) => ui.set_status(format!("Archive OK — {} files, {} verified", s.files, human_size(s.bytes)).into()),
-        Ok(Outcome::Created(p, s)) => ui.set_status(format!("Created {} ({} files, {})", p.display(), s.files, human_size(s.bytes)).into()),
-        Err(Error::Cancelled) => ui.set_status("Cancelled".into()),
+        Ok(Outcome::Tested(s)) => ui.set_status((if sr { format!("Arhiva je ispravna — provereno datoteka: {} ({})", s.files, human_size(s.bytes)) } else { format!("Archive OK — {} files, {} verified", s.files, human_size(s.bytes)) }).into()),
+        Ok(Outcome::Created(p, s)) => ui.set_status((if sr { format!("Napravljena arhiva {} — datoteka: {} ({})", p.display(), s.files, human_size(s.bytes)) } else { format!("Created {} ({} files, {})", p.display(), s.files, human_size(s.bytes)) }).into()),
+        Err(Error::Cancelled) => ui.set_status((if sr { "Otkazano" } else { "Cancelled" }).into()),
         Err(Error::Password) if st.pending_open.is_some() => {
-            ui.set_status("Password required".into());
+            ui.set_status((if sr { "Potrebna je lozinka" } else { "Password required" }).into());
             ui.set_password_input(SharedString::new());
             ui.set_show_password(true);
         }
         Err(e) => {
-            ui.set_status("Failed".into());
+            ui.set_status((if sr { "Operacija nije uspela" } else { "Failed" }).into());
             ui.set_error_text(e.to_string().into());
         }
     }
 }
 
 fn start_test(ui: &MainWindow, sh: &Shared, archive: PathBuf, password: Option<String>) {
-    spawn(ui, sh, "Testing archive…", move |cancel, sink| {
+    spawn(ui, sh, if ui.get_serbian() { "Proveravam arhivu…" } else { "Testing archive…" }, move |cancel, sink| {
         verify(&archive, password.as_deref(), &Limits::default(), sink, cancel).map(Outcome::Tested)
     });
 }
@@ -187,7 +190,8 @@ fn start_open(ui: &MainWindow, sh: &Shared, path: PathBuf) {
         st.pending_open = Some(path.clone());
         st.password.clone()
     };
-    let label = format!("Opening {}…", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let action = if ui.get_serbian() { "Otvaram" } else { "Opening" };
+    let label = format!("{action} {}…", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     spawn(ui, sh, &label, move |cancel, _| {
         let opts = ListOptions { password: pw, limits: Limits::default() };
         let entries = warchiver_core::list(&path, &opts, cancel)?;
@@ -224,6 +228,7 @@ pub fn run(startup: Startup) -> i32 {
 
 fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
+    settings::connect(&ui);
     files::connect(&ui);
     let sh: Shared = Arc::new(Mutex::new(State::default()));
 
@@ -279,16 +284,6 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 st.flat = !st.flat;
                 ui.set_flat_view(st.flat);
                 rebuild(&ui, &mut st);
-            }
-        }
-    });
-    ui.on_theme_toggled({
-        let w = ui.as_weak();
-        move || {
-            if let Some(ui) = w.upgrade() {
-                let dark = !ui.get_dark();
-                ui.set_dark(dark);
-                ui.global::<Theme>().set_dark(dark);
             }
         }
     });
@@ -421,7 +416,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 ..ExtractOptions::default()
             };
             let dest = expand(&ui.get_extract_dest());
-            spawn(&ui, &sh, "Extracting…", move |cancel, sink| {
+            spawn(&ui, &sh, if ui.get_serbian() { "Raspakujem…" } else { "Extracting…" }, move |cancel, sink| {
                 extract(&archive, &dest, &selection, &opts, sink, cancel).map(Outcome::Extracted)
             });
         }
@@ -479,7 +474,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 ..CreateOptions::default()
             };
             let out = expand(&out);
-            spawn(&ui, &sh, "Creating archive…", move |cancel, sink| {
+            spawn(&ui, &sh, if ui.get_serbian() { "Pravim arhivu…" } else { "Creating archive…" }, move |cancel, sink| {
                 create(&out, &inputs, &opts, sink, cancel).map(|s| Outcome::Created(out, s))
             });
         }
@@ -495,10 +490,10 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
             }
         }
         Startup::Extract(jobs, opts) => {
-            spawn(&ui, &sh, "Extracting…", move |cancel, sink| Ok(Outcome::Batch(batch::run(&jobs, &opts, sink, cancel))));
+            spawn(&ui, &sh, if ui.get_serbian() { "Raspakujem…" } else { "Extracting…" }, move |cancel, sink| Ok(Outcome::Batch(batch::run(&jobs, &opts, sink, cancel))));
         }
         Startup::Compress { output, inputs, opts } => {
-            spawn(&ui, &sh, "Creating archive…", move |cancel, sink| {
+            spawn(&ui, &sh, if ui.get_serbian() { "Pravim arhivu…" } else { "Creating archive…" }, move |cancel, sink| {
                 create(&output, &inputs, &opts, sink, cancel).map(|s| Outcome::Created(output, s))
             });
         }

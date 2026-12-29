@@ -1,0 +1,221 @@
+msgid ""
+msgstr ""
+"Language: sr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Open"
+msgstr "Otvori"
+
+msgid "New archive"
+msgstr "Nova arhiva"
+
+msgid "Extract"
+msgstr "Raspakuj"
+
+msgid "Test"
+msgstr "Proveri"
+
+msgid "Settings"
+msgstr "Podešavanja"
+
+msgid "Tree view"
+msgstr "Stablo"
+
+msgid "Flat view"
+msgstr "Lista"
+
+msgid "Filter (Ctrl+F)"
+msgstr "Filter (Ctrl+F)"
+
+msgid "Dismiss"
+msgstr "Zatvori"
+
+msgid "Name"
+msgstr "Naziv"
+
+msgid "Size"
+msgstr "Veličina"
+
+msgid "Modified (UTC)"
+msgstr "Izmenjeno (UTC)"
+
+msgid "Open or create an archive"
+msgstr "Otvori ili napravi arhivu"
+
+msgid "Nothing to show"
+msgstr "Nema stavki za prikaz"
+
+msgid "Drop an archive here, or add files and folders to pack them."
+msgstr "Prevuci arhivu za pregled ili datoteke i fascikle za pakovanje."
+
+msgid "Try a different filter."
+msgstr "Pokušaj sa drugim filterom."
+
+msgid "Open (Ctrl+O)    New archive (Ctrl+N)    Settings (Ctrl+,)"
+msgstr "Otvori (Ctrl+O)    Nova arhiva (Ctrl+N)    Podešavanja (Ctrl+,)"
+
+msgid "Selected: "
+msgstr "Izabrano: "
+
+msgid "Cancel"
+msgstr "Otkaži"
+
+msgid "Open archive"
+msgstr "Otvori arhivu"
+
+msgid "Path of an archive (any volume of a multipart set works)"
+msgstr "Putanja do arhive ili jednog od njenih delova"
+
+msgid "/path/to/archive.tar.zst"
+msgstr "/putanja/do/arhive.tar.zst"
+
+msgid "Browse…"
+msgstr "Izaberi…"
+
+msgid "Password required"
+msgstr "Potrebna je lozinka"
+
+msgid "Password"
+msgstr "Lozinka"
+
+msgid "OK"
+msgstr "U redu"
+
+msgid "Extract options"
+msgstr "Raspakivanje"
+
+msgid "Destination"
+msgstr "Odredište"
+
+msgid "If file exists"
+msgstr "Postojeći fajl"
+
+msgid "Keep both (rename)"
+msgstr "Zadrži oba (preimenuj)"
+
+msgid "Overwrite"
+msgstr "Prepiši"
+
+msgid "Skip"
+msgstr "Preskoči"
+
+msgid "Stop with error"
+msgstr "Prekini uz grešku"
+
+msgid "Subfolder"
+msgstr "Potfascikla"
+
+msgid "Smart (only if several top-level items)"
+msgstr "Ako ima više stavki u korenu"
+
+msgid "Always create a folder"
+msgstr "Uvek napravi fasciklu"
+
+msgid "Never"
+msgstr "Nikad"
+
+msgid "if the archive is encrypted"
+msgstr "ako je arhiva šifrovana"
+
+msgid "Selected items only ("
+msgstr "Samo izabrane stavke ("
+
+msgid "Recreate symlinks that stay inside the folder (otherwise skipped)"
+msgstr "Obnovi simboličke veze unutar odredišta"
+
+msgid "Unsafe paths are blocked. Extraction limits apply."
+msgstr "Nebezbedne putanje se blokiraju. Važe ograničenja raspakivanja."
+
+msgid "Create archive"
+msgstr "Napravi arhivu"
+
+msgid "Drop here or add paths, one per line"
+msgstr "Prevuci ovde ili unesi putanju po redu"
+
+msgid "Files…"
+msgstr "Datoteke…"
+
+msgid "Folders…"
+msgstr "Fascikle…"
+
+msgid "Archive path"
+msgstr "Putanja arhive"
+
+msgid "/path/to/new-archive"
+msgstr "/putanja/do/nove-arhive"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "tar.zst  (fast, modern)"
+msgstr "tar.zst  (brzo pakovanje)"
+
+msgid "tar.gz  (compatible)"
+msgstr "tar.gz  (široka podrška)"
+
+msgid "tar.xz  (smallest)"
+msgstr "tar.xz  (jača kompresija)"
+
+msgid "zip  (Windows friendly)"
+msgstr "zip  (za Windows)"
+
+msgid "tar  (no compression)"
+msgstr "tar  (bez kompresije)"
+
+msgid "Level "
+msgstr "Nivo "
+
+msgid "Password (optional)"
+msgstr "Lozinka (opciono)"
+
+msgid "Confirm password"
+msgstr "Potvrdi lozinku"
+
+msgid "Choose ZIP or 7z, or clear both passwords."
+msgstr "Izaberi ZIP ili 7z ili obriši obe lozinke."
+
+msgid "Passwords do not match."
+msgstr "Lozinke se ne poklapaju."
+
+msgid "ZIP file names remain visible."
+msgstr "Nazivi datoteka u ZIP arhivi ostaju vidljivi."
+
+msgid "7z also encrypts file names."
+msgstr "7z šifruje i nazive datoteka."
+
+msgid "Include hidden files"
+msgstr "Uključi skrivene datoteke"
+
+msgid "Store symlinks (never followed)"
+msgstr "Sačuvaj simboličke veze bez praćenja"
+
+msgid "Create"
+msgstr "Napravi"
+
+msgid "Language"
+msgstr "Jezik"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Dark"
+msgstr "Tamna"
+
+msgid "Light"
+msgstr "Svetla"
+
+msgid "File list"
+msgstr "Spisak datoteka"
+
+msgid "Comfortable"
+msgstr "Prostrano"
+
+msgid "Compact"
+msgstr "Kompaktno"
+
+msgid "Save"
+msgstr "Sačuvaj"
+
+msgid "Add files"
+msgstr "Dodaj datoteke"

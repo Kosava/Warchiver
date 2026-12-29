@@ -23,7 +23,7 @@ def make_action(doc, key):
     name, command, patterns = ACTIONS[key]
     action = doc.createElement("action")
     for tag, value in (
-        ("icon", "package-x-generic"),
+        ("icon", "warchiver"),
         ("name", name),
         ("unique-id", key),
         ("command", f"warchiver {command} -- %F"),
