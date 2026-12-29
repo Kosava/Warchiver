@@ -114,7 +114,7 @@ pub fn open_source(path: &Path) -> Result<Source> {
             return Err(Error::Unsupported(format!(
                 "{:?} multi-volume archives ({} volumes) are detected and validated, but not \
                  extractable by the built-in engine yet. Spanned zip: `zip -s 0 in.zip --out \
-                 joined.zip`; RAR needs the optional external backend.",
+                 joined.zip`; multi-volume RAR is not supported.",
                 set.scheme,
                 set.parts.len()
             )));

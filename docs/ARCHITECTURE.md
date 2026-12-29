@@ -16,7 +16,7 @@ Sav kod koji dodiruje **nepoverljive bajtove** nalazi se u `warchiver-core`; UI 
 | `slint` + `slint-build` | GUI | Lagan, bez WebView-a; software/femtovg renderer, rad na X11 i Wayland-u |
 | `clap` | CLI za file manager | `open`, `extract-here`, `extract-to`, `compress-to`, `list`, `test` |
 
-**RAR** namerno nije ugrađen: `unrar` izvorni kod ima licencu koja zabranjuje pravljenje RAR kompresora i nije OSI-otvorena; ne postoji zreo čist-Rust RAR dekoder. Plan: opcioni backend koji poziva spoljni `unrar`/`7z` **u privatnom privremenom folderu**, pa se rezultat uvozi kroz isti sandbox (symlink/hardlink/putanje se ponovo proveravaju). Format se detektuje i prijavljuje jasnom porukom.
+**RAR** je podrazumevano uključen kroz Cargo opciju `rar` u jezgru. Sistemska biblioteka `libarchive` prosleđuje metapodatke i tok podataka postojećem kodu za proveru putanja i upis. RAR veze se ne kreiraju. Komanda `test` dodatno poziva `unrar t` radi provere kontrolnih suma. Warchiver ne isporučuje unrar. Jezgro bez RAR podrške može se testirati sa `cargo test -p warchiver-core --no-default-features`.
 
 ### Kako se uklapaju core + UI + file manager
 
@@ -28,7 +28,7 @@ file manager ──exec──▶ warchiver extract-here a.zip b.7z      (CLI, be
                           │  samo javni API
               warchiver-core: list / extract / verify / create / batch::plan
                           │
-   backends (zip, tar.*, 7z, gz/bz2/xz/zst) ◀── safety (Sandbox, Limits, sanitize)
+   backends (zip, tar.*, 7z, RAR, gz/bz2/xz/zst) ◀── safety (Sandbox, Limits, sanitize)
 ```
 
 UI nikad ne blokira: svaki posao ide na radnu nit (`spawn`), napredak stiže kroz `ProgressSink` (throttle 80 ms) → `upgrade_in_event_loop`, a **Cancel** je `CancelToken` (atomic) koji se proverava u svakoj petlji kopiranja.
@@ -36,7 +36,7 @@ UI nikad ne blokira: svaki posao ide na radnu nit (`spawn`), napredak stiže kro
 ## 2. Logika za više fajlova (`file1`, `file2`, `file3`)
 
 **A) Višedelne arhive** (`multipart.rs`): ime fajla se parsira u šemu — `a.7z.001`, `a.tar.gz.part01`, `a.part1.rar`, `a.z01…+a.zip`, `a.rar+a.r00…`. Iz *bilo kog* dela otkriva se ceo skup; rupe se prijavljuju imenom (`MissingPart("a.7z.002")`) pre ekstrakcije.
-Numeričke i `.partNN` podele se čitaju kao jedan `Read+Seek` tok (`MultiReader`) — nema spajanja na disk. Spanned ZIP i RAR se detektuju/validiraju, ali se ne raspakuju ugrađenim motorom (poruka objašnjava zaobilaznicu). Izgubljen *poslednji* deo se ne vidi po imenima; hvata se kao prekinut tok i poruka to kaže.
+Numeričke i `.partNN` podele se čitaju kao jedan `Read+Seek` tok (`MultiReader`) — nema spajanja na disk. Spanned ZIP i višedelni RAR se detektuju/validiraju, ali se ne raspakuju ugrađenim motorom (poruka objašnjava zaobilaznicu). Izgubljen *poslednji* deo se ne vidi po imenima; hvata se kao prekinut tok i poruka to kaže.
 
 **B) Nezavisne arhive** (`batch.rs`):
 1. Svi delovi jednog skupa → **jedan** posao (biranje `x.7z.001` i `x.7z.002` je i dalje jedan posao).
@@ -83,5 +83,5 @@ Prečice: `Ctrl+O` otvori · `Ctrl+N` nova · `Ctrl+E` raspakuj · `Ctrl+T` test
 ## 5. Fazni plan
 
 1. **MVP (gotovo u ovom repou):** listanje/ekstrakcija/test zip, tar.\*, 7z, gz/bz2/xz/zst; kreiranje zip, 7z i tar.\*; multipart (`.001`, `.partNN`); batch; sigurnosni sloj + testovi; Slint UI + CLI.
-2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), RAR spoljni backend (sandboxed uvoz), lozinka pri kreiranju (zip AES / 7z), dodavanje/brisanje stavki u postojećoj arhivi (rewrite u temp + rename), `max_nested_depth` + opcija „raspakuj ugnežđene", native file picker (opcioni `rfd`), drag&drop.
+2. **Formati i višedelnost:** spanned ZIP (čitač koji razume diskove), višedelni RAR, lozinka pri kreiranju (zip AES / 7z), dodavanje/brisanje stavki u postojećoj arhivi (rewrite u temp + rename), `max_nested_depth` + opcija „raspakuj ugnežđene", native file picker (opcioni `rfd`), drag&drop.
 3. **Integracija i doterivanje:** single-instance preko Unix socketa ili D-Bus-a (`zbus`) tako da FM šalje poslove u već otvoren prozor; `.desktop` + MIME + kontekst-meni akcije; `openat2`/`cap-std` ojačanje; kolone sortiranja; lokalizacija (sr/en); fuzzing (`cargo-fuzz`) nad `walk()`.

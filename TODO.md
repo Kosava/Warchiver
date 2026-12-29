@@ -14,7 +14,9 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 ## 0.2 — svakodnevni rad
 
 - [ ] Dodati sistemski dijalog za izbor datoteka i prevlačenje više arhiva u prozor.
-- [ ] Dodati opciono čitanje RAR-a uz izolovano raspakivanje i proveru unosa pre prenosa u odredište.
+- [x] Dodati pregled i raspakivanje pojedinačnih nešifrovanih RAR arhiva preko libarchive.
+- [ ] Proveriti dodatne metode RAR kompresije, solid arhive i šifrovane arhive.
+- [ ] Dodati podršku za višedelne RAR arhive.
 - [x] Omogućiti kreiranje 7z iz grafičkog interfejsa i terminala.
 - [ ] Proveriti razmenu arhiva sa zvaničnim 7-Zip-om.
 - [ ] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.

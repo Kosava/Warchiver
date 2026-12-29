@@ -461,6 +461,13 @@ pub fn extract(
     ctx.emit(true);
     let cfg = WalkCfg { password: pw, need_data: true, input_counter: counter };
     let res = backends::walk(fmt, src.reader, &src.primary, &cfg, &mut |e, d| ctx.handle(e, d));
+    #[cfg(feature = "rar")]
+    let res = res.and_then(|_| {
+        if opts.dry_run && fmt == ArchiveFormat::Rar {
+            crate::rar::check_crc(archive, cancel)?;
+        }
+        Ok(())
+    });
     match res {
         Ok(()) => {
             ctx.emit(true);

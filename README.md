@@ -22,7 +22,10 @@ Podrazumevano svaka arhiva u grupi dobija svoj direktorijum. Za zajedničko odre
 | TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | Da | Da |
 | 7z | Da | Da (LZMA2) |
 | GZ, BZ2, XZ, ZST bez TAR-a | Jedna datoteka | Ne |
-| RAR i višediskovni ZIP (.z01) | Samo prepoznavanje | Ne |
+| RAR4 i RAR5 (jedan deo, bez lozinke) | Da, uz ograničenja ispod | Ne |
+| Višedelni RAR i višediskovni ZIP (.z01) | Samo prepoznavanje | Ne |
+
+**RAR** koristi sistemski `libarchive`. Podrška za metode kompresije zavisi od instalirane biblioteke. Za proveru kontrolnih suma pokreni `warchiver test primer.rar` pre raspakivanja. Ta komanda zahteva i program `unrar`. Samo raspakivanje ne garantuje proveru kontrolnih suma. Veze u RAR arhivama se preskaču.
 
 Za 7z koristi nivo kompresije od 0 do 9. Ako izvor sadrži simboličke veze, pakovanje u 7z se prekida. Za čuvanje veza izaberi TAR ili ZIP.
 
@@ -30,7 +33,7 @@ Obične podele toka poput `.001` i `.part01` razlikuju se od višediskovnog ZIP-
 
 ## Izgradnja i pokretanje
 
-Potrebni su noviji stabilni Rust sa Cargo alatom, C alatni lanac, pkg-config i razvojne datoteke za liblzma (XZ). Za grafički prikaz potrebna je desktop sesija.
+Potrebni su noviji stabilni Rust sa Cargo alatom, C alatni lanac, pkg-config i razvojne datoteke za liblzma (XZ) i libarchive sa RAR5 podrškom. Za grafički prikaz potrebna je desktop sesija.
 
 ```sh
 git clone https://github.com/Kosava/Warchiver.git

@@ -381,3 +381,36 @@ fn create_7z_preserves_empty_entries_and_rejects_links() {
     assert_eq!(fs::read(out.join("src/zero")).unwrap(), b"");
     assert_eq!(fs::read(out.join("src/čaj.txt")).unwrap(), b"tea");
 }
+
+#[cfg(feature = "rar")]
+#[test]
+fn rar_read_verify_extract_and_reject_traversal() {
+    // Stored RAR4 and RAR5 members with a CRC, followed by a RAR4 traversal case.
+    let legacy = b"\x52\x61\x72\x21\x1a\x07\x00\xcf\x90\x73\x00\x00\x0d\x00\x00\x00\x00\x00\x00\x00\x80\x3c\x74\x00\x80\x2f\x00\x0f\x00\x00\x00\x0f\x00\x00\x00\x03\x0f\xbb\x6a\x0b\x00\x00\x21\x58\x14\x30\x0f\x00\xa4\x81\x00\x00\x66\x6f\x6c\x64\x65\x72\x2f\x74\x65\x73\x74\x2e\x74\x78\x74\x57\x61\x72\x63\x68\x69\x76\x65\x72\x20\x74\x65\x73\x74\x0a\x04\xb0\x7b\x00\x00\x07\x00";
+    let modern = b"\x52\x61\x72\x21\x1a\x07\x01\x00\xc5\x1a\x33\x32\x03\x01\x00\x00\x5a\x84\x1c\x7c\x1e\x02\x02\x0f\x04\x0f\xa4\x83\x02\x0f\xbb\x6a\x0b\x00\x01\x0f\x66\x6f\x6c\x64\x65\x72\x2f\x74\x65\x73\x74\x2e\x74\x78\x74\x57\x61\x72\x63\x68\x69\x76\x65\x72\x20\x74\x65\x73\x74\x0a\x19\xb2\x3a\x35\x03\x05\x00\x00";
+    let unsafe_path = b"\x52\x61\x72\x21\x1a\x07\x00\xcf\x90\x73\x00\x00\x0d\x00\x00\x00\x00\x00\x00\x00\x8b\x04\x74\x00\x80\x2e\x00\x0f\x00\x00\x00\x0f\x00\x00\x00\x03\x0f\xbb\x6a\x0b\x00\x00\x21\x58\x14\x30\x0e\x00\xa4\x81\x00\x00\x2e\x2e\x2f\x6f\x75\x74\x73\x69\x64\x65\x2e\x74\x78\x74\x57\x61\x72\x63\x68\x69\x76\x65\x72\x20\x74\x65\x73\x74\x0a\x04\xb0\x7b\x00\x00\x07\x00";
+    let d = tempfile::tempdir().unwrap();
+    let arc = d.path().join("input.rar");
+    for (i, bytes) in [legacy.as_slice(), modern.as_slice()].into_iter().enumerate() {
+        fs::write(&arc, bytes).unwrap();
+        let entries = list(&arc, &ListOptions::default(), &CancelToken::new()).unwrap();
+        assert_eq!(entries[0].path, "folder/test.txt");
+        let checked = verify(&arc, None, &Limits::default(), &NullSink, &CancelToken::new());
+        if let Err(Error::Unsupported(message)) = checked {
+            assert!(message.contains("install unrar"));
+        } else {
+            checked.unwrap();
+        }
+        let out = d.path().join(i.to_string());
+        run(&arc, &out, &plain()).unwrap();
+        assert_eq!(fs::read(out.join("folder/test.txt")).unwrap(), b"Warchiver test\n");
+        let mut broken = bytes.to_vec();
+        let pos = broken.iter().position(|&b| b == b'W').unwrap();
+        broken[pos] ^= 1;
+        fs::write(&arc, broken).unwrap();
+        assert!(verify(&arc, None, &Limits::default(), &NullSink, &CancelToken::new()).is_err());
+    }
+    fs::write(&arc, unsafe_path).unwrap();
+    assert!(matches!(run(&arc, &d.path().join("out"), &plain()), Err(Error::UnsafePath { .. })));
+    assert!(!d.path().join("outside.txt").exists());
+}

@@ -38,9 +38,10 @@ pub fn walk(
         F::SevenZ => walk_7z(reader, cfg, visit),
         F::Tar | F::TarGz | F::TarBz2 | F::TarXz | F::TarZst => walk_tar(fmt, reader, cfg, visit),
         F::Gz | F::Bz2 | F::Xz | F::Zst => walk_single(fmt, reader, name, cfg, visit),
-        F::Rar => Err(Error::Unsupported(
-            "RAR is not built in (unrar licence). Enable the optional external backend; see docs/ARCHITECTURE.md".into(),
-        )),
+        #[cfg(feature = "rar")]
+        F::Rar => crate::rar::walk(reader, cfg, visit),
+        #[cfg(not(feature = "rar"))]
+        F::Rar => Err(Error::Unsupported("built without RAR support".into())),
     }
 }
 

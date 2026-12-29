@@ -17,7 +17,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 zstd = "0.14"
 
 [features]
-default = []
-# RAR extraction is intentionally NOT bundled: the unrar source licence forbids
-# using it to re-create the RAR compression algorithm, and it is not OSI-open.
-# See docs/ARCHITECTURE.md ("RAR") for the planned optional backend.
+default = ["rar"]
+rar = [] # Link the system libarchive RAR readers.
