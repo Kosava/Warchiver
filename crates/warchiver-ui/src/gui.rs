@@ -447,6 +447,7 @@ fn build(startup: Startup) -> Result<MainWindow, slint::PlatformError> {
                 3 => (ArchiveFormat::TarBz2, ".tar.bz2"),
                 4 => (ArchiveFormat::Zip, ".zip"),
                 5 => (ArchiveFormat::Tar, ".tar"),
+                6 => (ArchiveFormat::SevenZ, ".7z"),
                 _ => (ArchiveFormat::TarZst, ".tar.zst"),
             };
             let mut out = ui.get_create_output().to_string();

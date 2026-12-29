@@ -15,7 +15,8 @@ Prvi cilj je pouzdano raspakivanje grupe arhiva iz Linux menadžera datoteka. Ve
 
 - [ ] Dodati sistemski dijalog za izbor datoteka i prevlačenje više arhiva u prozor.
 - [ ] Dodati opciono čitanje RAR-a uz izolovano raspakivanje i proveru unosa pre prenosa u odredište.
-- [ ] Omogućiti kreiranje 7z i proveriti razmenu arhiva sa 7-Zip-om.
+- [x] Omogućiti kreiranje 7z iz grafičkog interfejsa i terminala.
+- [ ] Proveriti razmenu arhiva sa zvaničnim 7-Zip-om.
 - [ ] Dodati kreiranje šifrovanih ZIP i 7z arhiva i testove za pogrešnu lozinku.
 - [ ] Pripremiti akcije za Dolphin i Thunar za raspakivanje ovde i u izabrani direktorijum.
 

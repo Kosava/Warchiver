@@ -359,3 +359,25 @@ fn batch_run_continues_after_a_failing_job() {
     assert!(res[0].1.is_err() && res[1].1.is_ok());
     assert!(dest.join("good/f").exists());
 }
+
+#[test]
+fn create_7z_preserves_empty_entries_and_rejects_links() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    fs::create_dir_all(src.join("empty")).unwrap();
+    fs::write(src.join("zero"), b"").unwrap();
+    fs::write(src.join("čaj.txt"), b"tea").unwrap();
+    let arc = d.path().join("test.7z");
+    let opts = CreateOptions { format: ArchiveFormat::SevenZ, level: Some(1), ..Default::default() };
+    let pack = || create(&arc, std::slice::from_ref(&src), &opts, &NullSink, &CancelToken::new());
+    std::os::unix::fs::symlink("zero", src.join("link")).unwrap();
+    assert!(matches!(pack(), Err(Error::Unsupported(_))));
+    assert!(!arc.exists());
+    fs::remove_file(src.join("link")).unwrap();
+    pack().unwrap();
+    let out = d.path().join("out");
+    run(&arc, &out, &plain()).unwrap();
+    assert!(out.join("src/empty").is_dir());
+    assert_eq!(fs::read(out.join("src/zero")).unwrap(), b"");
+    assert_eq!(fs::read(out.join("src/čaj.txt")).unwrap(), b"tea");
+}

@@ -175,6 +175,38 @@ fn write_tar<W: Write>(w: W, items: &[Item], st: &mut State) -> Result<W> {
     b.into_inner().map_err(|e| Error::io("finish tar", e))
 }
 
+fn write_7z(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State) -> Result<()> {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
+
+    if let Some(link) = items.iter().find(|it| matches!(it.kind, EntryKind::Symlink)) {
+        return Err(Error::Unsupported(format!("7z cannot store symlink {} here. Use TAR or ZIP.", link.rel)));
+    }
+    let mut writer = ArchiveWriter::new(file)?;
+    writer.set_content_methods(vec![Lzma2Options::from_level(level.unwrap_or(6).min(9)).into()]);
+    for it in items {
+        st.cancel.check()?;
+        st.progress.current = it.rel.clone();
+        let mut entry = ArchiveEntry::from_path(&it.abs, it.rel.clone());
+        // 7z stores POSIX type and mode in the high word, marked by FILE_ATTRIBUTE_UNIX_EXTENSION.
+        let (kind, attrs) = if entry.is_directory { (0o040000, 0x10) } else { (0o100000, 0x20) };
+        entry.has_windows_attributes = true;
+        entry.windows_attributes = ((kind | it.mode) << 16) | 0x8000 | attrs;
+        let reader = if matches!(it.kind, EntryKind::Dir) {
+            None
+        } else {
+            let inner = File::open(&it.abs).ctx(|| format!("open {}", it.abs.display()))?;
+            Some(ProgressRead { inner, st: &mut *st })
+        };
+        let result = writer.push_archive_entry(entry, reader);
+        st.cancel.check()?;
+        result?;
+        st.progress.files_done += 1;
+        st.emit(false);
+    }
+    writer.finish().ctx(|| "finish 7z".into())?;
+    Ok(())
+}
+
 fn write_zip(file: &mut File, items: &[Item], level: Option<u32>, st: &mut State) -> Result<()> {
     use zip::write::SimpleFileOptions;
     let mut zw = zip::ZipWriter::new(file);
@@ -216,7 +248,7 @@ pub fn create(
     cancel: &CancelToken,
 ) -> Result<CreateSummary> {
     use ArchiveFormat as F;
-    if !matches!(opts.format, F::Zip | F::Tar | F::TarGz | F::TarBz2 | F::TarXz | F::TarZst) {
+    if !matches!(opts.format, F::SevenZ | F::Zip | F::Tar | F::TarGz | F::TarBz2 | F::TarXz | F::TarZst) {
         return Err(Error::Unsupported(format!("creating {} archives is not implemented yet", opts.format.label())));
     }
     if opts.password.is_some() {
@@ -269,6 +301,7 @@ pub fn create(
     {
         let f = tmp.as_file_mut();
         match opts.format {
+            F::SevenZ => write_7z(f, &items, lvl, &mut st)?,
             F::Zip => write_zip(f, &items, lvl, &mut st)?,
             F::Tar => {
                 write_tar(&mut *f, &items, &mut st)?;

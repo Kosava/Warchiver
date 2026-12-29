@@ -63,7 +63,7 @@ enum Cmd {
         archive: PathBuf,
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// zst | gz | xz | bz2 | zip | tar (default: guessed from the archive name)
+        /// zst | gz | xz | bz2 | zip | 7z | tar (default: guessed from the archive name)
         #[arg(long)]
         format: Option<String>,
         #[arg(long)]
@@ -86,6 +86,7 @@ pub fn format_from_name(name: &str) -> Option<ArchiveFormat> {
         else if t(&[".tar.gz", ".tgz"]) { ArchiveFormat::TarGz }
         else if t(&[".tar.xz", ".txz"]) { ArchiveFormat::TarXz }
         else if t(&[".tar.bz2", ".tbz2"]) { ArchiveFormat::TarBz2 }
+        else if t(&[".7z"]) { ArchiveFormat::SevenZ }
         else if t(&[".zip"]) { ArchiveFormat::Zip }
         else if t(&[".tar"]) { ArchiveFormat::Tar }
         else { return None })
@@ -97,6 +98,7 @@ fn format_from_flag(s: &str) -> Option<ArchiveFormat> {
         "gz" | "gzip" => Some(ArchiveFormat::TarGz),
         "xz" => Some(ArchiveFormat::TarXz),
         "bz2" | "bzip2" => Some(ArchiveFormat::TarBz2),
+        "7z" => Some(ArchiveFormat::SevenZ),
         "zip" => Some(ArchiveFormat::Zip),
         "tar" => Some(ArchiveFormat::Tar),
         _ => None,

@@ -316,7 +316,7 @@ export component MainWindow inherits Window {
         Field { label: "Archive path";
             LineEdit { text <=> root.create-output; placeholder-text: "/path/to/new-archive"; } }
         Field { label: "Format";
-            ComboBox { model: ["tar.zst  (fast, modern)", "tar.gz  (compatible)", "tar.xz  (smallest)", "tar.bz2", "zip  (Windows friendly)", "tar  (no compression)"]; current-index <=> root.create-format; } }
+            ComboBox { model: ["tar.zst  (fast, modern)", "tar.gz  (compatible)", "tar.xz  (smallest)", "tar.bz2", "zip  (Windows friendly)", "tar  (no compression)", "7z  (LZMA2)"]; current-index <=> root.create-format; } }
         Field { label: "Level " + Math.round(root.create-level);
             Slider { minimum: 1; maximum: 9; value <=> root.create-level; } }
         Field { label: "Password";

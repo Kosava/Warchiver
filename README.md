@@ -20,9 +20,11 @@ Podrazumevano svaka arhiva u grupi dobija svoj direktorijum. Za zajedničko odre
 | --- | --- | --- |
 | ZIP (Stored, Deflate) | Da | Da |
 | TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | Da | Da |
-| 7z | Da | Ne |
+| 7z | Da | Da (LZMA2) |
 | GZ, BZ2, XZ, ZST bez TAR-a | Jedna datoteka | Ne |
 | RAR i višediskovni ZIP (.z01) | Samo prepoznavanje | Ne |
+
+Za 7z koristi nivo kompresije od 0 do 9. Ako izvor sadrži simboličke veze, pakovanje u 7z se prekida. Za čuvanje veza izaberi TAR ili ZIP.
 
 Obične podele toka poput `.001` i `.part01` razlikuju se od višediskovnog ZIP-a. Kreiranje šifrovanih arhiva još nije podržano.
 
@@ -48,6 +50,7 @@ Za integraciju sa desktopom pogledaj [warchiver.desktop](packaging/warchiver.des
 mkdir -p primer
 echo 'Pozdrav' > primer/tekst.txt
 warchiver compress-to primer.zip primer --headless
+warchiver compress-to primer.7z primer --level 5 --headless
 warchiver list primer.zip
 warchiver test primer.zip
 warchiver extract-to izlaz primer.zip --headless
